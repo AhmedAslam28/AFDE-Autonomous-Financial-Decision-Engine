@@ -38,6 +38,7 @@ button:hover { background: #1D4ED8; }
     {% endif %}
   {% endwith %}
   <form method="POST">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>Username</label>
     <input type="text" name="username" autocomplete="username" required>
     <label>Password</label>

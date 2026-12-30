@@ -84,6 +84,8 @@ async def _get_stock_info(ticker: str) -> dict:
             "52w_low":           info.get("fiftyTwoWeekLow"),
             "analyst_target":    info.get("targetMeanPrice"),
             "recommendation":    info.get("recommendationKey"),
+            "source":            "Yahoo Finance (yfinance)",
+            "source_url":        f"https://finance.yahoo.com/quote/{ticker.upper()}/key-statistics/",
         }
     loop = asyncio.get_event_loop()
     return await loop.run_in_executor(None, _fetch)
@@ -106,6 +108,8 @@ async def _get_price_history(ticker: str, period: str) -> dict:
             "price_change_pct": round(((closes[-1] - closes[0]) / closes[0]) * 100, 2),
             "ma_50":            round(float(ma50), 2) if ma50 else None,
             "ma_200":           round(float(ma200), 2) if ma200 else None,
+            "source":           "Yahoo Finance (yfinance)",
+            "source_url":       f"https://finance.yahoo.com/quote/{ticker.upper()}/history/",
         }
     loop = asyncio.get_event_loop()
     return await loop.run_in_executor(None, _fetch)

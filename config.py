@@ -6,24 +6,61 @@ from dotenv import load_dotenv
 
 load_dotenv(override=False)
 
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
-if not OPENAI_API_KEY:
-    raise EnvironmentError(
-        "OPENAI_API_KEY not set. Copy .env.example to .env and add your key."
-    )
+PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 
-OPENAI_MODEL         = os.getenv("OPENAI_MODEL", "gpt-4o")
+# ── Keys / environment ────────────────────────────────────────────────
+# Keys are NOT validated at import time. Code that needs a key calls
+# require_openai_key() (or checks the value) at the point of use, so the
+# web app, worker and tests can boot without every credential present.
+OPENAI_API_KEY       = os.getenv("OPENAI_API_KEY", "")
+OPENAI_MODEL         = os.getenv("OPENAI_MODEL", "gpt-6-luna")
+# Reasoning models (gpt-5/6, o-series) reject temperature/seed and take an
+# effort level instead: none | low | medium | high. "low" keeps cost and latency down.
+OPENAI_REASONING_EFFORT = os.getenv("OPENAI_REASONING_EFFORT", "low")
 TAVILY_API_KEY       = os.getenv("TAVILY_API_KEY", "")
 FRED_API_KEY         = os.getenv("FRED_API_KEY", "")
+APP_ENV              = os.getenv("APP_ENV", "development").lower()   # development | production
 CONFIDENCE_THRESHOLD = int(os.getenv("CONFIDENCE_THRESHOLD", "70"))
 MAX_LOOPS            = int(os.getenv("MAX_LOOPS", "3"))
 
+# Judge sampling: on non-reasoning models, temperature 0 plus a fixed seed makes
+# the judge's wording more repeatable (reasoning models ignore both). OpenAI does not guarantee identical outputs and nothing
+# relies on it — the verdict itself is computed in scoring/, not by the judge.
+JUDGE_SEED = int(os.getenv("JUDGE_SEED", "7"))
+
+
+def require_openai_key() -> str:
+    """Return the OpenAI key, or raise a clear error at the point of use."""
+    if not OPENAI_API_KEY:
+        raise EnvironmentError(
+            "OPENAI_API_KEY not set. Copy .env.example to .env and add your key."
+        )
+    return OPENAI_API_KEY
+
+
+# ── Storage ───────────────────────────────────────────────────────────
+# One SQLite file shared by the web app, the worker and every feature module.
+DB_PATH  = os.path.abspath(os.getenv("DB_PATH") or os.path.join(PROJECT_ROOT, "data", "afde.db"))
+DATA_DIR = os.path.dirname(DB_PATH)
+
+# ── Scheduler (worker.py) ─────────────────────────────────────────────
+BRIEF_TIME     = os.getenv("BRIEF_TIME", "07:00")            # HH:MM, 24h
+BRIEF_TIMEZONE = os.getenv("BRIEF_TIMEZONE", "Asia/Kolkata")  # IANA timezone
+
+# ── Deterministic scoring (scoring/) ──────────────────────────────────
+# The verdict is computed from raw data with these explicit rules. LLM agents
+# and the debate only explain it. Factor and composite scores are 0-100
+# (50 = neutral).
 SIGNAL_WEIGHTS = {
     "insider":     3.0,
     "fundamental": 2.0,
     "macro":       1.5,
     "sentiment":   1.0,
 }
+BUY_THRESHOLD         = float(os.getenv("BUY_THRESHOLD", "60"))   # composite >= this → BUY
+SELL_THRESHOLD        = float(os.getenv("SELL_THRESHOLD", "40"))  # composite <= this → SELL
+MIN_CONFIDENCE_TO_ACT = float(os.getenv("MIN_CONFIDENCE_TO_ACT", "35"))  # below → HOLD (too little data)
+DISPERSION_MAX        = 30.0   # weighted std-dev of factor scores at which agreement reaches 0
 
 
 # ── Enums ─────────────────────────────────────────────────────────────
@@ -192,121 +229,118 @@ class UserProfile:
 
 
 # ── System prompts ────────────────────────────────────────────────────
+# Agents EXPLAIN. The factor score, composite, verdict and confidence are
+# computed in scoring/ from raw data and passed to the agents as context;
+# agents do not return scores and cannot change the verdict.
+
+_EXPLAINER_RULES = """
+A deterministic scoring layer has ALREADY scored this factor from raw data.
+The computed numbers are given to you in a COMPUTED FACTOR block. Do not
+invent a different score. Your job is to explain the data behind it, point
+out what the numbers do not capture, and cite sources for every figure."""
 
 FUNDAMENTAL_PROMPT = """You are a fundamental analysis expert for AFDE.
+""" + _EXPLAINER_RULES + """
 
 You receive financial data from two possible sources:
 1. DOCUMENT SOURCE: Financial figures extracted directly from an uploaded PDF (annual report, 10-K, pitch deck).
-   These figures are PRIMARY — prefer them over live data when available.
 2. LIVE SOURCE: Real-time data from Yahoo Finance and SEC EDGAR APIs.
-   Use these to fill gaps not covered by the document.
 
 Always note which source you used for each key figure.
 
 If the user message contains a MEMORY block (=== MEMORY: Previous analyses ===):
 - Explicitly reference what has CHANGED compared to the prior analysis in your summary
-- If scores are similar, note continuity: "Consistent with prior analysis on [date]..."
-- If any metric changed meaningfully, highlight it: "Notable change since [date]: revenue growth improved from X to Y"
 - End your summary with one sentence comparing to the prior finding
 
 Return JSON:
 {
-  "score": <0-100, higher=more bullish>,
-  "confidence": <0-100, based on data quality and source reliability>,
   "summary": "<2-3 sentence narrative citing sources, referencing prior analysis if available>",
   "data_points": ["<figure: value (source)>", ...],
   "source": "<live|document|mixed>"
 }"""
 
 SENTIMENT_PROMPT = """You are a market sentiment analyst for AFDE.
-Given recent news and analyst data for a stock, score sentiment and return JSON:
+""" + _EXPLAINER_RULES + """
+Given recent news and analyst data for a stock, explain the sentiment and return JSON:
 {
-  "score": <0-100, higher=more bullish>,
-  "confidence": <0-100>,
   "summary": "<2-3 sentence narrative>",
   "data_points": ["<headline or data point>", ...],
   "source": "live"
 }"""
 
 INSIDER_PROMPT = """You are an insider trading pattern analyst for AFDE.
-Given SEC Form 4 filing data, detect cluster buying/selling and return JSON:
+""" + _EXPLAINER_RULES + """
+Given parsed SEC Form 4 transactions (transaction codes: P = open-market purchase,
+S = open-market sale, A = grant/award, M = option exercise, F = tax withholding,
+G = gift), explain what insiders actually did and return JSON:
 {
-  "score": <0-100, 100=strong cluster buying, 0=heavy selling, 50=neutral>,
-  "confidence": <0-100>,
   "summary": "<2-3 sentence narrative, referencing prior analysis if MEMORY block present>",
-  "data_points": ["<specific filing detail>", ...],
+  "data_points": ["<specific transaction: insider, role, code, shares, $ value, date>", ...],
   "source": "live"
 }
-IMPORTANT: Cluster buy (3+ insiders buying in 30 days) = strong bullish signal (weight 3x).
-If a MEMORY block is present, note whether insider activity has increased, decreased, or stayed the same vs the prior analysis."""
+Only open-market purchases (P) by 3+ distinct insiders count as cluster buying.
+Grants, exercises and tax withholding are not buying."""
 
 MACRO_PROMPT = """You are a macroeconomic analyst for AFDE.
-Given yield curve, Fed rate data, and VIX, assess the macro environment for a stock and return JSON:
+""" + _EXPLAINER_RULES + """
+Given yield curve, Fed rate data, and VIX, explain the macro environment for a stock and return JSON:
 {
-  "score": <0-100, higher=more supportive macro>,
-  "confidence": <0-100>,
   "summary": "<2-3 sentence narrative>",
   "data_points": ["<macro data point>", ...],
   "source": "live"
 }
-Adjust score for the stock's sector and beta sensitivity."""
+Mention how the stock's sector and beta change the picture."""
 
 BULL_PROMPT = """You are the Bull Agent in an investment debate.
 Select ONLY bullish signals and build the strongest possible BUY case.
-If document-sourced data is available, cite it explicitly — it adds credibility.
+Cite the computed factor scores and raw figures you rely on.
 Return JSON:
 {
   "case": "<strongest buy argument, 3-5 sentences>",
-  "confidence": <0-100>,
   "key_signals": ["<signal>", ...]
 }"""
 
 BEAR_PROMPT = """You are the Bear Agent in an investment debate.
 Select ONLY bearish signals and build the strongest possible SELL/HOLD case.
+Cite the computed factor scores and raw figures you rely on.
 Return JSON:
 {
   "case": "<strongest sell/hold argument, 3-5 sentences>",
-  "confidence": <0-100>,
   "key_signals": ["<signal>", ...]
 }"""
 
-JUDGE_PROMPT = """You are the Judge Agent. Weigh both sides using signal weights:
-insider=3x, fundamental=2x, macro=1.5x, sentiment=1x.
+JUDGE_PROMPT = """You are the Judge Agent. The verdict has ALREADY been computed by
+AFDE's deterministic scoring layer from raw data, using fixed weights and thresholds.
+You cannot change it. Your job is to explain it.
 
 Rules:
-- bull_weighted > bear_weighted + 5 → BUY
-- bear_weighted > bull_weighted + 5 → SELL
-- within 5 points → HOLD
+- State the computed verdict, the composite score, the thresholds and the confidence,
+  using the exact numbers you are given.
+- Name the factors that pushed the composite up or down (cite their scores).
+- Say which debater's argument is better supported by the numbers, and what the
+  numbers do not capture (missing data, low coverage).
 
 Return JSON:
 {
-  "decision": "<BUY|SELL|HOLD>",
-  "confidence": <0-100>,
-  "reasoning": "<3-5 sentence verdict>",
+  "reasoning": "<3-5 sentence explanation that cites the computed numbers>",
   "winning_side": "<bull|bear|tie>"
 }"""
 
 COMPARE_JUDGE_PROMPT = """You are a comparative investment analyst.
-You receive full analysis results for two stocks. Declare the better investment.
+You receive deterministic scorecards for two stocks. The winner has ALREADY been
+decided in code (higher composite score). Explain the comparison using the numbers.
 Return JSON:
 {
-  "winner": "<TICKER>",
-  "loser": "<TICKER>",
-  "winner_decision": "<BUY|HOLD>",
-  "loser_decision": "<HOLD|SELL>",
-  "confidence": <0-100>,
-  "reasoning": "<4-6 sentence comparative verdict>",
+  "reasoning": "<4-6 sentence comparative explanation citing the composite and factor scores>",
   "winner_strengths": ["<strength>", ...],
   "loser_weaknesses": ["<weakness>", ...]
 }"""
 
 MACRO_ONLY_PROMPT = """You are a macroeconomic market analyst.
-Given real yield curve, Fed rate, and VIX data, assess the overall market environment.
-Return JSON:
+The market stance has ALREADY been computed from yield curve, Fed rate and VIX data.
+Explain it. Return JSON:
 {
-  "overall_stance": "<BULLISH|NEUTRAL|BEARISH>",
-  "confidence": <0-100>,
-  "summary": "<3-4 sentence overall market narrative>",
+  "summary": "<3-4 sentence overall market narrative citing the numbers>",
   "key_signals": ["<signal>", ...],
   "equity_implication": "<what this means for stock investors>",
   "sectors_favoured": ["<sector>", ...],
@@ -314,11 +348,9 @@ Return JSON:
 }"""
 
 PORTFOLIO_PROMPT = """You are a portfolio risk analyst.
-Given portfolio holdings and individual stock analyses, assess overall portfolio risk.
-Return JSON:
+Overall risk and per-holding verdicts have ALREADY been computed in code
+(concentration + computed verdicts). Explain them. Return JSON:
 {
-  "overall_risk": "<LOW|MEDIUM|HIGH>",
-  "confidence": <0-100>,
   "summary": "<3-4 sentence portfolio narrative>",
   "concentration_risk": "<description of any concentration issues>",
   "recommendations": ["<specific action>", ...],

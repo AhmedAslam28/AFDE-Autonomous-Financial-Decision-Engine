@@ -3,8 +3,10 @@ features/macro_regime.py
 
 Daily macro regime classifier.
 
-Runs once per day via APScheduler, labels the current market environment,
-and adjusts all subsequent analysis confidence scores accordingly.
+Runs once per day via the worker's APScheduler, labels the current market
+environment, and is shown alongside every analysis as CONTEXT. It does not
+change the computed verdict or confidence: the regime label is LLM-classified,
+and the macro factor in scoring/ already scores the same raw FRED/VIX data.
 
 Regimes:
   RISK_ON_BULL   → yield curve normal, Fed cutting/pausing, VIX < 18
@@ -13,22 +15,21 @@ Regimes:
   RECESSION      → yield curve inverted, VIX > 25, macro deteriorating
   NEUTRAL        → mixed signals, no clear regime
 
-Confidence adjustments:
-  BUY  in RISK_ON_BULL   → +8 confidence points
-  BUY  in RECESSION      → -15 confidence points
-  SELL in RECESSION      → +8 confidence points
-  SELL in RISK_ON_BULL   → -8 confidence points
-  HOLD in any regime     → ±3 (minimal impact)
 """
 
 from __future__ import annotations
 import json
+import logging
 import os
 import sqlite3
+import sys
 from datetime import datetime
 from enum import Enum
 
-DB_PATH = os.getenv("AFDE_DB", "/tmp/history.db")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from db import connect
+
+logger = logging.getLogger(__name__)
 
 
 class MacroRegime(str, Enum):
@@ -37,19 +38,6 @@ class MacroRegime(str, Enum):
     STAGFLATION  = "Stagflation"
     RECESSION    = "Recession / contraction"
     NEUTRAL      = "Neutral / mixed signals"
-
-
-# Confidence adjustments: (decision, regime) → delta
-REGIME_ADJUSTMENTS: dict[tuple[str, MacroRegime], float] = {
-    ("BUY",  MacroRegime.RISK_ON_BULL): +8.0,
-    ("BUY",  MacroRegime.RECESSION):   -15.0,
-    ("BUY",  MacroRegime.RATE_SHOCK):   -8.0,
-    ("BUY",  MacroRegime.STAGFLATION):  -5.0,
-    ("SELL", MacroRegime.RECESSION):    +8.0,
-    ("SELL", MacroRegime.RISK_ON_BULL): -8.0,
-    ("HOLD", MacroRegime.RISK_ON_BULL): +3.0,
-    ("HOLD", MacroRegime.RECESSION):    -3.0,
-}
 
 
 def _init_regime_table(conn: sqlite3.Connection) -> None:
@@ -71,7 +59,7 @@ def _init_regime_table(conn: sqlite3.Connection) -> None:
 def get_current_regime() -> dict:
     """Return the latest stored macro regime. Falls back to NEUTRAL if not set."""
     try:
-        conn = sqlite3.connect(DB_PATH)
+        conn = connect()
         _init_regime_table(conn)
         row = conn.execute(
             "SELECT regime, confidence, reasoning, vix, yield_curve, fed_stance, updated "
@@ -89,7 +77,7 @@ def get_current_regime() -> dict:
                 "updated":     row[6],
             }
     except Exception:
-        pass
+        logger.exception("Could not read macro regime")
     return {
         "regime":      MacroRegime.NEUTRAL.value,
         "confidence":  50.0,
@@ -103,7 +91,7 @@ def get_current_regime() -> dict:
 
 def save_regime(regime: MacroRegime, confidence: float, reasoning: str,
                 vix: float | None, yield_curve: str | None, fed_stance: str | None) -> None:
-    conn = sqlite3.connect(DB_PATH)
+    conn = connect()
     _init_regime_table(conn)
     conn.execute(
         "INSERT INTO macro_regime VALUES (NULL,?,?,?,?,?,?,?)",
@@ -119,11 +107,8 @@ async def classify_regime() -> dict:
     Fetch live macro data and classify the current market regime.
     Called by APScheduler daily at 7am.
     """
-    import sys, os
-    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-    from openai import AsyncOpenAI
-    from config import OPENAI_API_KEY, OPENAI_MODEL
+    from config import OPENAI_MODEL
+    from llm import get_async_client, sampling_kwargs
 
     # Fetch raw macro data
     try:
@@ -133,6 +118,7 @@ async def classify_regime() -> dict:
         # Yield curve
         fred_key = os.getenv("FRED_API_KEY", "")
         yields   = {}
+        fed_rate, fed_stance = None, "unknown"
         if fred_key:
             async with httpx.AsyncClient(timeout=15) as client:
                 for label, sid in {"2Y": "DGS2", "10Y": "DGS10"}.items():
@@ -185,14 +171,14 @@ Current macro data:
 - VIX: {vix} ({'extreme fear' if vix and vix>30 else 'elevated' if vix and vix>20 else 'normal' if vix and vix>15 else 'complacency'})
 """
     except Exception as e:
+        logger.warning("Macro data fetch failed: %s", e)
         macro_summary = f"Could not fetch live macro data: {e}"
         curve_shape  = "unknown"
         fed_stance   = "unknown"
         vix          = None
 
     # Ask LLM to classify regime
-    llm = AsyncOpenAI(api_key=OPENAI_API_KEY)
-    resp = await llm.chat.completions.create(
+    resp = await get_async_client().chat.completions.create(
         model=OPENAI_MODEL,
         messages=[
             {"role": "system", "content": (
@@ -205,7 +191,7 @@ Current macro data:
             {"role": "user", "content": macro_summary},
         ],
         response_format={"type": "json_object"},
-        temperature=0.1,
+        **sampling_kwargs(0.1),
     )
 
     result     = json.loads(resp.choices[0].message.content)
@@ -228,21 +214,10 @@ Current macro data:
     }
 
 
-def apply_regime_adjustment(decision: str, confidence: float) -> tuple[float, str]:
-    """
-    Adjust confidence score based on current macro regime.
-    Returns (adjusted_confidence, adjustment_note).
-    """
-    regime_data = get_current_regime()
-    regime_str  = regime_data.get("regime", MacroRegime.NEUTRAL.value)
-    regime_map  = {r.value: r for r in MacroRegime}
-    regime      = regime_map.get(regime_str, MacroRegime.NEUTRAL)
-
-    delta = REGIME_ADJUSTMENTS.get((decision.upper(), regime), 0.0)
-    if delta == 0:
-        return confidence, ""
-
-    adjusted = round(min(max(confidence + delta, 5), 99), 1)
-    direction = f"+{delta:.0f}" if delta > 0 else f"{delta:.0f}"
-    note = f"Regime adjustment ({regime.value}): {direction} pts → {adjusted}%"
-    return adjusted, note
+def regime_note() -> str:
+    """One-line regime context for a result. Informational only — the computed
+    confidence is not adjusted by the (LLM-classified) regime."""
+    r = get_current_regime()
+    if not r.get("updated"):
+        return ""
+    return f"Macro regime (context only): {r.get('regime')} — updated {str(r.get('updated'))[:10]}"

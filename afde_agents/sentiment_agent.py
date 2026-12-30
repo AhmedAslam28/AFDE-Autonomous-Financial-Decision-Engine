@@ -1,25 +1,15 @@
 """agents/sentiment_agent.py — Sentiment Analysis Agent"""
 from __future__ import annotations
-import json, re, sys, os
+import logging, sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from agents import Agent, Runner
+from llm import agent_model_settings
 from config import OPENAI_API_KEY, OPENAI_MODEL, SENTIMENT_PROMPT, AgentSignal, DocumentContext
 from mcp_servers.server_registry import get_servers_for_agent
+from afde_agents.utils import parse_json_output, as_str_list
 
-
-def _parse_json(raw: str) -> dict:
-    raw = raw.strip()
-    if "```" in raw:
-        for p in raw.split("```"):
-            p = p.strip().lstrip("json").strip()
-            if p.startswith("{"):
-                try: return json.loads(p)
-                except: pass
-    try: return json.loads(raw)
-    except: pass
-    m = re.search(r'\{.*?"score".*?\}', raw, re.DOTALL)
-    return json.loads(m.group()) if m else {}
+logger = logging.getLogger(__name__)
 
 
 async def run_sentiment_agent(
@@ -30,7 +20,7 @@ async def run_sentiment_agent(
     user_message = f"""Analyse news sentiment for: {ticker.upper()}
 Use search_news and get_stock_info tools.
 {extra_context}
-Return JSON only: {{"score": 0-100, "confidence": 0-100, "summary": "...", "data_points": [...], "source": "live"}}"""
+Return JSON only: {{"summary": "...", "data_points": [...], "source": "live"}}"""
 
     servers = []
     try:
@@ -38,23 +28,27 @@ Return JSON only: {{"score": 0-100, "confidence": 0-100, "summary": "...", "data
             await srv.__aenter__()
             servers.append(srv)
         agent = Agent(name="Sentiment Agent", instructions=SENTIMENT_PROMPT,
-                      model=OPENAI_MODEL, mcp_servers=servers)
+                      model=OPENAI_MODEL, model_settings=agent_model_settings(),
+                      mcp_servers=servers)
         result = await Runner.run(agent, input=user_message, max_turns=4)
         raw = str(result.final_output) if result.final_output else "{}"
     except Exception as e:
-        return AgentSignal(agent="sentiment", score=50.0, confidence=5.0,
+        logger.warning("sentiment agent failed for %s: %s", ticker, e)
+        return AgentSignal(agent="sentiment", score=50.0, confidence=0.0,
                            summary=f"Sentiment agent failed: {e}", data_points=[], source="error")
     finally:
         for srv in servers:
             try: await srv.__aexit__(None, None, None)
-            except: pass
+            except Exception: pass
 
-    out = _parse_json(raw)
+    # Explanation only: score/confidence are filled in by the orchestrator from
+    # the deterministic scoring layer (scoring/), never from LLM text.
+    out = parse_json_output(raw)
     return AgentSignal(
         agent="sentiment",
-        score=float(out.get("score", 50)),
-        confidence=float(out.get("confidence", 40)),
-        summary=out.get("summary", "Sentiment analysis completed."),
-        data_points=out.get("data_points", []),
+        score=50.0,
+        confidence=0.0,
+        summary=str(out.get("summary") or "Sentiment analysis completed."),
+        data_points=as_str_list(out.get("data_points")),
         source="live",
     )

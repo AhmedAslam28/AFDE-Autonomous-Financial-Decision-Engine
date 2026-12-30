@@ -82,7 +82,8 @@ async def _search_news(ticker: str, company: str) -> dict:
             if words & pos_kw:   pos += 1
             elif words & neg_kw: neg += 1
             else:                neu += 1
-            articles.append({"title": a.get("title"), "snippet": a.get("content", "")[:200]})
+            articles.append({"title": a.get("title"), "url": a.get("url"),
+                             "snippet": a.get("content", "")[:200]})
         total = pos + neg or 1
         return {
             "ticker":          ticker.upper(),
@@ -91,6 +92,7 @@ async def _search_news(ticker: str, company: str) -> dict:
             "neutral":         neu,
             "sentiment_score": round((pos / total) * 100, 1),
             "articles":        articles[:5],
+            "source":          "Tavily news search",
         }
     except Exception as e:
         return {"ticker": ticker, "error": str(e), "sentiment_score": 50, "articles": []}

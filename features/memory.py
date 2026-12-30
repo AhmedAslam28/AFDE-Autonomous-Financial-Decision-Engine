@@ -1,25 +1,26 @@
 """
 features/memory.py
 
-Agent memory layer using sqlite-vec for vector similarity search.
+Agent memory layer (plain SQLite).
 
 Every time a stock is analysed:
-  - Key signals are stored as text in SQLite
+  - Each agent's computed factor score and narrative are stored
   - On the next analysis of the same stock, agents receive a summary
     of what was found last time and what has changed
 
-Uses simple TF-IDF style keyword matching via sqlite-vec if available,
-falls back to plain SQLite text search if vector extension unavailable.
+All rows of one analysis share the same `created` timestamp, which is how
+analyses are grouped (works for any number of agents).
 """
 
 from __future__ import annotations
 import json
 import os
 import sqlite3
+import sys
 from datetime import datetime
-from dataclasses import asdict
 
-DB_PATH = os.getenv("AFDE_DB", "/tmp/history.db")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from db import connect
 
 
 def _init_memory_table(conn: sqlite3.Connection) -> None:
@@ -50,7 +51,7 @@ def store_analysis_memory(
     user_id: int = 0,
 ) -> None:
     """Store all agent signals from a completed analysis into memory."""
-    conn = sqlite3.connect(DB_PATH)
+    conn = connect()
     _init_memory_table(conn)
     now = datetime.now().isoformat()
 
@@ -87,7 +88,7 @@ def get_memory_context(ticker: str, user_id: int = 0, limit: int = 2) -> str:
     Retrieve previous analysis summaries for a ticker.
     Returns a formatted string injected into agent context.
     """
-    conn = sqlite3.connect(DB_PATH)
+    conn = connect()
     _init_memory_table(conn)
 
     rows = conn.execute(
@@ -95,31 +96,31 @@ def get_memory_context(ticker: str, user_id: int = 0, limit: int = 2) -> str:
            FROM agent_memory
            WHERE ticker = ? AND user_id = ?
            ORDER BY id DESC LIMIT ?""",
-        (ticker.upper(), user_id, limit * 4)   # 4 agents × limit analyses
+        (ticker.upper(), user_id, limit * 8)   # up to 8 agent rows per analysis
     ).fetchall()
     conn.close()
 
     if not rows:
         return ""
 
-    # Group by analysis timestamp (approximate by decision+created)
+    # Group by analysis (all rows of one analysis share the same timestamp)
     analyses = {}
     for agent, score, conf, summary, dps_json, decision, created in rows:
-        key = created[:10]   # group by date
+        key = created
         if key not in analyses:
-            analyses[key] = {"date": key, "decision": decision, "agents": []}
+            analyses[key] = {"date": created[:16].replace("T", " "), "decision": decision, "agents": []}
         analyses[key]["agents"].append({
             "agent":   agent,
             "score":   score,
-            "summary": summary[:80],
+            "summary": (summary or "")[:80],
         })
 
     if not analyses:
         return ""
 
     lines = [f"\n=== MEMORY: Previous analyses for {ticker.upper()} ==="]
-    for date, data in sorted(analyses.items(), reverse=True)[:limit]:
-        lines.append(f"\n[{date}] Decision: {data['decision']}")
+    for _, data in sorted(analyses.items(), reverse=True)[:limit]:
+        lines.append(f"\n[{data['date']}] Decision: {data['decision']}")
         for a in data["agents"]:
             lines.append(f"  {a['agent']}: score={a['score']:.0f} — {a['summary']}")
 
@@ -132,7 +133,7 @@ def get_memory_context(ticker: str, user_id: int = 0, limit: int = 2) -> str:
 
 def get_ticker_history_summary(ticker: str, user_id: int = 0) -> list[dict]:
     """Return list of past decisions for a ticker (for UI display)."""
-    conn = sqlite3.connect(DB_PATH)
+    conn = connect()
     _init_memory_table(conn)
     rows = conn.execute(
         """SELECT DISTINCT created, decision,

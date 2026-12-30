@@ -79,7 +79,8 @@ async def _get_yield_curve() -> dict:
     shape = ("inverted" if spread is not None and spread < -0.1
              else "flat" if spread is not None and spread < 0.3
              else "normal")
-    return {"yields": yields, "spread_2s10s": spread, "curve_shape": shape}
+    return {"yields": yields, "spread_2s10s": spread, "curve_shape": shape,
+            "source": "FRED (St. Louis Fed)", "source_url": "https://fred.stlouisfed.org/series/T10Y2Y"}
 
 
 async def _get_fed_rate() -> dict:
@@ -94,7 +95,8 @@ async def _get_fed_rate() -> dict:
     if len(obs) < 2:
         return {"error": "insufficient FRED data"}
     trajectory = "hiking" if obs[0] > obs[-1] else "cutting" if obs[0] < obs[-1] else "pausing"
-    return {"current_rate": obs[0], "trajectory": trajectory, "recent": obs}
+    return {"current_rate": obs[0], "trajectory": trajectory, "recent": obs,
+            "source": "FRED (St. Louis Fed)", "source_url": "https://fred.stlouisfed.org/series/FEDFUNDS"}
 
 
 async def _get_vix() -> dict:
@@ -106,7 +108,8 @@ async def _get_vix() -> dict:
                  else "elevated"  if price and price > 20
                  else "normal"    if price and price > 15
                  else "complacency")
-        return {"vix": round(price, 2) if price else None, "level": level}
+        return {"vix": round(price, 2) if price else None, "level": level,
+                "source": "CBOE VIX via Yahoo Finance", "source_url": "https://finance.yahoo.com/quote/%5EVIX/"}
     loop = asyncio.get_event_loop()
     return await loop.run_in_executor(None, _fetch)
 

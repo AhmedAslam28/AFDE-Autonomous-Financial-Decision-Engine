@@ -15,11 +15,109 @@ as supplementary evidence alongside (or instead of) Tavily search.
 """
 
 from __future__ import annotations
+import asyncio
+import ipaddress
+import logging
 import re
-import sys
-import os
+import socket
 from dataclasses import dataclass
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
+
+logger = logging.getLogger(__name__)
+
+# ── SSRF guard ────────────────────────────────────────────────────────
+# User-supplied URLs are fetched server-side, so every hop is checked:
+# http/https only, the hostname must resolve ONLY to public addresses
+# (no private, loopback, link-local/metadata, reserved, multicast, CGNAT),
+# redirects are followed manually (max 3) and re-checked, with a timeout and
+# a response-size cap.
+# Residual risk: DNS rebinding between our resolve and httpx's connect. Run
+# the app with egress firewalling to metadata/private ranges as well.
+
+MAX_REDIRECTS  = 3
+FETCH_TIMEOUT  = 10.0
+MAX_BYTES      = 2_000_000
+ALLOWED_PORTS  = {None, 80, 443}
+
+
+class UnsafeURLError(ValueError):
+    pass
+
+
+def _ip_is_public(ip: ipaddress._BaseAddress) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip.is_global and not ip.is_multicast and not ip.is_reserved
+
+
+def resolve_host(host: str) -> list[str]:
+    """DNS lookup (separate function so tests can stub it)."""
+    return list({ai[4][0] for ai in socket.getaddrinfo(host, None)})
+
+
+def validate_public_url(url: str) -> str:
+    """Raise UnsafeURLError unless url is http(s) on a public host. Returns url."""
+    try:
+        p = urlparse(url)
+    except ValueError as e:
+        raise UnsafeURLError(f"Malformed URL: {e}")
+    if p.scheme not in ("http", "https"):
+        raise UnsafeURLError("Only http and https URLs are allowed")
+    if not p.hostname:
+        raise UnsafeURLError("URL has no host")
+    if p.username or p.password:
+        raise UnsafeURLError("Credentials in URLs are not allowed")
+    try:
+        port = p.port
+    except ValueError:
+        raise UnsafeURLError("Invalid port")
+    if port not in ALLOWED_PORTS:
+        raise UnsafeURLError("Only ports 80 and 443 are allowed")
+    host = p.hostname.strip("[]")
+    try:
+        addrs = [host] if _is_ip_literal(host) else resolve_host(host)
+    except OSError:
+        raise UnsafeURLError(f"Could not resolve {host}")
+    if not addrs:
+        raise UnsafeURLError(f"Could not resolve {host}")
+    for a in addrs:
+        if not _ip_is_public(ipaddress.ip_address(a.split("%")[0])):
+            raise UnsafeURLError(f"{host} resolves to a non-public address")
+    return url
+
+
+def _is_ip_literal(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
+async def safe_get(client, url: str, headers: dict | None = None) -> tuple[int, str, str]:
+    """
+    GET with the SSRF guard applied to the URL and to every redirect hop.
+    Returns (status_code, text, final_url). Raises UnsafeURLError.
+    """
+    for _ in range(MAX_REDIRECTS + 1):
+        await asyncio.get_running_loop().run_in_executor(None, validate_public_url, url)
+        async with client.stream("GET", url, headers=headers, follow_redirects=False,
+                                 timeout=FETCH_TIMEOUT) as resp:
+            if resp.status_code in (301, 302, 303, 307, 308):
+                loc = resp.headers.get("location")
+                if not loc:
+                    return resp.status_code, "", url
+                url = urljoin(url, loc)
+                continue
+            body = bytearray()
+            async for chunk in resp.aiter_bytes():
+                body.extend(chunk)
+                if len(body) > MAX_BYTES:
+                    logger.info("url_research: truncated %s at %d bytes", url, MAX_BYTES)
+                    break
+            enc = resp.encoding or "utf-8"
+            return resp.status_code, bytes(body[:MAX_BYTES]).decode(enc, errors="replace"), url
+    raise UnsafeURLError(f"Too many redirects (max {MAX_REDIRECTS})")
 
 
 @dataclass
@@ -37,7 +135,9 @@ async def fetch_url_content(url: str) -> ResearchContext | None:
     """
     Fetch a URL and extract clean text content.
     Handles news articles, Reddit posts, and general webpages.
+    Raises UnsafeURLError for URLs that fail the SSRF guard.
     """
+    validate_public_url(url)
     try:
         import httpx
         from html.parser import HTMLParser
@@ -51,44 +151,35 @@ async def fetch_url_content(url: str) -> ResearchContext | None:
             "seekingalpha.com", "fool.com", "barrons.com"
         ])
 
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-            "Accept": "text/html,application/xhtml+xml",
-        }
-
-        # Some news sites block standard requests — try with extended headers
         headers_extended = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             "Accept-Language": "en-US,en;q=0.5",
-            "Accept-Encoding": "gzip, deflate, br",
-            "DNT": "1",
-            "Connection": "keep-alive",
-            "Upgrade-Insecure-Requests": "1",
         }
 
-        async with httpx.AsyncClient(timeout=20, follow_redirects=True) as client:
-            resp = await client.get(url, headers=headers_extended)
+        async with httpx.AsyncClient(timeout=FETCH_TIMEOUT) as client:
+            status, html, _ = await safe_get(client, url, headers_extended)
             # Accept 200 and also 403 where we still get partial HTML
-            if resp.status_code not in (200, 403):
+            if status not in (200, 403):
                 return None
-            html = resp.text
-            # If we got blocked (403 or very short response), try Google AMP version
-            if resp.status_code == 403 or len(html) < 500:
+            # If we got blocked (403 or very short response), try archive.org
+            if status == 403 or len(html) < 500:
                 try:
-                    amp_url = f"https://amp.dev/documentation/?url={url}"
-                    # Try archive.org as fallback for public news
-                    archive_url = f"https://archive.org/wayback/available?url={url.replace('https://','').replace('http://','')}"
-                    ar = await client.get(archive_url, timeout=10)
-                    if ar.status_code == 200:
-                        aj = ar.json()
-                        archived = aj.get("archived_snapshots",{}).get("closest",{}).get("url")
+                    from urllib.parse import quote
+                    archive_url = ("https://archive.org/wayback/available?url="
+                                   + quote(url.replace('https://','').replace('http://',''), safe=""))
+                    st, body, _ = await safe_get(client, archive_url)
+                    if st == 200:
+                        import json
+                        archived = json.loads(body).get("archived_snapshots",{}).get("closest",{}).get("url")
                         if archived:
-                            ar2 = await client.get(archived, headers=headers_extended, timeout=15)
-                            if ar2.status_code == 200 and len(ar2.text) > 500:
-                                html = ar2.text
-                except Exception:
-                    pass
+                            st2, html2, _ = await safe_get(client, archived, headers_extended)
+                            if st2 == 200 and len(html2) > 500:
+                                html = html2
+                except UnsafeURLError:
+                    raise
+                except Exception as e:
+                    logger.info("archive.org fallback failed for %s: %s", url, e)
             if len(html) < 200:
                 return None
 
@@ -153,7 +244,10 @@ async def fetch_url_content(url: str) -> ResearchContext | None:
             is_reddit=is_reddit, is_news=is_news,
         )
 
+    except UnsafeURLError:
+        raise
     except Exception as e:
+        logger.info("fetch_url_content failed for %s: %s", url, e)
         return None
 
 
@@ -193,7 +287,10 @@ async def extract_ticker_from_url(url: str) -> str | None:
             return t
 
     # Try fetching and scanning content
-    ctx = await fetch_url_content(url)
+    try:
+        ctx = await fetch_url_content(url)
+    except UnsafeURLError:
+        return None
     if not ctx:
         return None
 

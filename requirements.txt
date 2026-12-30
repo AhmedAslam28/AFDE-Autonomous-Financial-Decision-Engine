@@ -1,18 +1,34 @@
-openai>=1.55.0
-openai-agents>=0.0.6
-mcp>=1.0.0
-fastapi>=0.115.0
-uvicorn>=0.32.0
-flask>=3.0.0
-pydantic>=2.9.0
-httpx>=0.27.0
-python-dotenv>=1.0.0
-rich>=13.9.0
-yfinance>=0.2.48
-tavily-python>=0.5.0
-pdfplumber>=0.11.0
-pandas>=2.2.0
-pytest>=7.0.0
-pytest-asyncio>=0.21.0
-flask-login
-gunicorn
+# Runtime dependencies (tested on Python 3.11).
+# Compatible-release pins: patch/minor updates allowed, majors are not.
+
+# LLM + agents
+openai>=1.107.1,<2            # required range of openai-agents 0.3.0
+openai-agents==0.3.0          # was vendored as ./agents (a post-0.3.0 snapshot); now pinned
+mcp>=1.11,<2
+
+# Web
+flask~=3.1
+flask-login~=0.6.3
+flask-wtf~=1.2               # CSRF protection
+flask-limiter>=3.5,<5        # per-user rate limits
+gunicorn>=23,<28
+werkzeug>=3.1,<4
+
+# Data sources
+httpx>=0.27,<1
+yfinance>=0.2.54,<2
+tavily-python>=0.5,<1
+defusedxml~=0.7              # safe parsing of SEC Form 4 XML
+
+# Documents / reports
+pdfplumber~=0.11
+pandas>=2.2,<3
+reportlab>=4.2,<6
+
+# Scheduling (worker.py)
+apscheduler~=3.10
+tzdata>=2024.1               # IANA timezones for zoneinfo on Windows/slim images
+
+# Misc
+python-dotenv~=1.0
+rich>=13.9,<16

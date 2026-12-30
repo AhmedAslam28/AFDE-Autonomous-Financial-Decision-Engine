@@ -6,18 +6,22 @@ when price drops 10% from the analysis date price.
 
 Flow:
   1. After every BUY decision, store ticker + price at analysis date
-  2. APScheduler runs check_all_alerts() daily at 8am
+  2. The worker's APScheduler runs check_all_alerts() daily at 8am
   3. If current price < stored price * 0.90, trigger re-analysis
   4. Store alert notification for user to see in UI
 """
 
 from __future__ import annotations
-import json
+import logging
 import os
 import sqlite3
+import sys
 from datetime import datetime
 
-DB_PATH = os.getenv("AFDE_DB", "/tmp/history.db")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from db import connect
+
+logger = logging.getLogger(__name__)
 
 
 def _init_alerts_table(conn: sqlite3.Connection) -> None:
@@ -53,7 +57,7 @@ def register_alert(ticker: str, decision: str, analysis_price: float,
     """Register a price alert after a BUY decision."""
     if decision != "BUY" or not analysis_price:
         return
-    conn = sqlite3.connect(DB_PATH)
+    conn = connect()
     _init_alerts_table(conn)
     # Remove any existing active alert for this ticker+user
     conn.execute(
@@ -71,7 +75,7 @@ def register_alert(ticker: str, decision: str, analysis_price: float,
 
 def get_active_alerts(user_id: int = 0) -> list[dict]:
     """Return all active price alerts for a user."""
-    conn = sqlite3.connect(DB_PATH)
+    conn = connect()
     _init_alerts_table(conn)
     rows = conn.execute(
         """SELECT id, ticker, decision, analysis_price, alert_threshold,
@@ -95,7 +99,7 @@ def get_active_alerts(user_id: int = 0) -> list[dict]:
 
 
 def get_notifications(user_id: int = 0, unread_only: bool = False) -> list[dict]:
-    conn = sqlite3.connect(DB_PATH)
+    conn = connect()
     _init_alerts_table(conn)
     query = ("SELECT id, ticker, message, read, created FROM alert_notifications "
              "WHERE user_id = ?")
@@ -109,20 +113,26 @@ def get_notifications(user_id: int = 0, unread_only: bool = False) -> list[dict]
              "read": bool(r[3]), "created": r[4]} for r in rows]
 
 
-def mark_notification_read(notif_id: int) -> None:
-    conn = sqlite3.connect(DB_PATH)
+def mark_notification_read(notif_id: int, user_id: int) -> bool:
+    """Mark one of the user's notifications read. False if it is not theirs."""
+    conn = connect()
     _init_alerts_table(conn)
-    conn.execute("UPDATE alert_notifications SET read=1 WHERE id=?", (notif_id,))
+    n = conn.execute("UPDATE alert_notifications SET read=1 WHERE id=? AND user_id=?",
+                     (notif_id, user_id)).rowcount
     conn.commit()
     conn.close()
+    return n > 0
 
 
-def dismiss_alert(alert_id: int) -> None:
-    conn = sqlite3.connect(DB_PATH)
+def dismiss_alert(alert_id: int, user_id: int) -> bool:
+    """Dismiss one of the user's alerts. False if it is not theirs."""
+    conn = connect()
     _init_alerts_table(conn)
-    conn.execute("UPDATE price_alerts SET status='dismissed' WHERE id=?", (alert_id,))
+    n = conn.execute("UPDATE price_alerts SET status='dismissed' WHERE id=? AND user_id=?",
+                     (alert_id, user_id)).rowcount
     conn.commit()
     conn.close()
+    return n > 0
 
 
 async def check_all_alerts() -> list[str]:
@@ -133,7 +143,7 @@ async def check_all_alerts() -> list[str]:
     import yfinance as yf
     import asyncio
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = connect()
     _init_alerts_table(conn)
     alerts = conn.execute(
         "SELECT id, user_id, ticker, analysis_price, alert_threshold "
@@ -147,12 +157,12 @@ async def check_all_alerts() -> list[str]:
             def _price(t=ticker):
                 info = yf.Ticker(t).info
                 return info.get("currentPrice") or info.get("regularMarketPrice")
-            current = await asyncio.get_event_loop().run_in_executor(None, _price)
+            current = await asyncio.get_running_loop().run_in_executor(None, _price)
             if not current:
                 continue
 
             # Update current price
-            conn = sqlite3.connect(DB_PATH)
+            conn = connect()
             _init_alerts_table(conn)
             conn.execute(
                 "UPDATE price_alerts SET current_price=? WHERE id=?",
@@ -176,6 +186,7 @@ async def check_all_alerts() -> list[str]:
             conn.commit()
             conn.close()
         except Exception:
+            logger.exception("Alert check failed for %s (alert %s)", ticker, alert_id)
             continue
 
     return triggered

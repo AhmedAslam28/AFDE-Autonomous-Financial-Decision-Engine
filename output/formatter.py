@@ -10,7 +10,7 @@ from rich.table import Table
 from config import (
     AgentSignal, GoalContext, DebateVerdict,
     FinalDecision, Decision, SIGNAL_WEIGHTS,
-    DocumentContext,
+    DocumentContext, CONFIDENCE_THRESHOLD,
 )
 
 console = Console()
@@ -21,7 +21,7 @@ def build_final_decision(
     signals: dict[str, AgentSignal],
     verdict: DebateVerdict,
     loops_run: int,
-    confidence: float,
+    confidence: float,   # computed by scoring/, same value as verdict.confidence
 ) -> FinalDecision:
     reasoning    = {name: sig.summary for name, sig in signals.items()}
     signals_used = [
@@ -46,7 +46,7 @@ def build_final_decision(
         judge_reasoning=verdict.judge_reasoning,
         signals_used=signals_used,
         loops_run=loops_run,
-        low_confidence_flag=confidence < 70,
+        low_confidence_flag=confidence < CONFIDENCE_THRESHOLD,
         data_sources=sources,
         debate=verdict,
     )

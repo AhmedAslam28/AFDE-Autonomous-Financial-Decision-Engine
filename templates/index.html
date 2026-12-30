@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="csrf-token" content="{{ csrf_token() }}">
 <title>AFDE — Autonomous Financial Decision Engine</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
@@ -13,27 +14,34 @@ nav{background:#0D0D14;border-bottom:1px solid #1E293B;padding:0 20px;display:fl
 .rb.bear{background:#1A0808;border-color:#991B1B;color:#F87171}
 .rb.neutral{background:#1A1205;border-color:#92400E;color:#FCD34D}
 .nav-right{margin-left:auto;display:flex;align-items:center;gap:8px}
-.nav-right a{color:#475569;text-decoration:none;font-size:11px;padding:4px 10px;border-radius:4px;transition:all .15s}
+.nav-right a{color:#8391A5;text-decoration:none;font-size:11px;padding:4px 10px;border-radius:4px;transition:all .15s}
 .nav-right a:hover{background:#1E293B;color:#CBD5E1}
 .ndw{position:relative;cursor:pointer;padding:4px 8px}
 .ndot{position:absolute;top:2px;right:6px;width:7px;height:7px;background:#EF4444;border-radius:50%;display:none}
 .ndot.on{display:block}
 .layout{display:grid;grid-template-columns:1fr 256px;gap:16px;max-width:1200px;margin:0 auto;padding:18px}
 @media(max-width:900px){.layout{grid-template-columns:1fr}.sidebar{display:none}}
+@media(max-width:640px){nav{padding:0 10px;gap:8px}.rb{white-space:nowrap;max-width:110px;overflow:hidden;text-overflow:ellipsis}.nav-uname{display:none}.nav-right{gap:0}.nav-right a{padding:4px 5px;white-space:nowrap;font-size:10px}.ndw{padding:4px}nav img{display:none}.layout{padding:10px}.modal{padding:22px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+button:focus-visible,a:focus-visible,.obopt:focus-visible,.pill:focus-visible{outline:2px solid #3B82F6;outline-offset:2px}
 /* ONBOARDING */
 .mover{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:200;display:none;align-items:center;justify-content:center}
-.mover.open{display:flex}
+.mover.open{display:flex;animation:fadeIn .2s ease-out}
+.mover.open .modal{animation:modalIn .25s cubic-bezier(.16,1,.3,1)}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes modalIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
 .modal{background:#111827;border:1px solid #1E293B;border-radius:12px;padding:32px;width:520px;max-width:95vw}
 .modal h2{color:#E2E8F0;font-size:16px;margin-bottom:4px}
-.modal .msub{color:#374151;font-size:11px;margin-bottom:22px}
+.modal .msub{color:#64748B;font-size:11px;margin-bottom:22px}
 .obs{display:none}.obs.active{display:block}
 .obq{color:#94A3B8;font-size:12px;margin-bottom:12px}
 .obo{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:18px}
 .obopt{background:#0D0D14;border:1px solid #2D3748;border-radius:6px;padding:12px;cursor:pointer;text-align:center;transition:all .2s}
+.obopt:hover{transform:translateY(-1px)}
 .obopt:hover,.obopt.sel{background:#1E3A5F;border-color:#2563EB;color:#93C5FD}
 .obopt .oi{font-size:22px;display:block;margin-bottom:4px}
-.obopt .ol{font-size:11px;font-weight:600}
-.obopt .os{font-size:10px;color:#4B5563;margin-top:2px}
+.obopt .ol{display:block;font-size:12px;font-weight:600;color:#E2E8F0}
+.obopt .os{display:block;font-size:10px;color:#8391A5;margin-top:3px}
 .sgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:18px}
 .schip{background:#0D0D14;border:1px solid #2D3748;border-radius:4px;padding:6px;cursor:pointer;text-align:center;font-size:10px;transition:all .2s}
 .schip:hover,.schip.sel{background:#1E3A5F;border-color:#2563EB;color:#93C5FD}
@@ -46,12 +54,12 @@ nav{background:#0D0D14;border-bottom:1px solid #1E293B;padding:0 20px;display:fl
 /* INPUT */
 .ic{background:#111827;border:1px solid #1E293B;border-radius:10px;padding:16px;margin-bottom:14px}
 .stqs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
-.stq{background:#0D0D14;border:1px solid #1E293B;color:#4B5563;padding:4px 10px;border-radius:12px;cursor:pointer;font-size:10px;font-family:inherit;transition:all .15s;white-space:nowrap}
+.stq{background:#0D0D14;border:1px solid #1E293B;color:#8391A5;padding:4px 10px;border-radius:12px;cursor:pointer;font-size:10px;font-family:inherit;transition:all .15s;white-space:nowrap}
 .stq:hover{border-color:#3B82F6;color:#93C5FD;background:#0F1D35}
 .sr{display:flex;gap:10px;align-items:flex-start;margin-bottom:12px;position:relative}
 .sr textarea{flex:1;background:#0D0D14;border:1px solid #2D3748;border-radius:6px;color:#E2E8F0;font-family:inherit;font-size:13px;padding:10px 14px;resize:none;height:50px;outline:none;transition:border-color .15s}
 .sr textarea:focus{border-color:#3B82F6}
-.sr textarea::placeholder{color:#374151}
+.sr textarea::placeholder{color:#64748B}
 .acd{position:absolute;top:52px;left:0;right:60px;background:#111827;border:1px solid #2D3748;border-radius:6px;z-index:50;display:none;box-shadow:0 8px 24px rgba(0,0,0,.6)}
 .acd.open{display:block}
 .aci{display:flex;align-items:center;gap:10px;padding:9px 14px;cursor:pointer;border-bottom:1px solid #0D0D14;transition:background .1s}
@@ -59,14 +67,14 @@ nav{background:#0D0D14;border-bottom:1px solid #1E293B;padding:0 20px;display:fl
 .aci:hover{background:#1E293B}
 .acl{width:22px;height:22px;border-radius:3px;object-fit:contain;background:#1E293B}
 .act{color:#E2E8F0;font-weight:700;font-size:12px;min-width:50px}
-.acn{color:#4B5563;font-size:10px;flex:1}
-.acs{color:#374151;font-size:9px;background:#1E293B;padding:1px 5px;border-radius:2px}
+.acn{color:#8391A5;font-size:10px;flex:1}
+.acs{color:#64748B;font-size:9px;background:#1E293B;padding:1px 5px;border-radius:2px}
 .bp{background:#2563EB;color:#fff;border:none;border-radius:6px;padding:0 18px;height:50px;cursor:pointer;font-family:inherit;font-size:12px;font-weight:600;flex-shrink:0;transition:background .15s}
 .bp:hover{background:#1D4ED8}
-.bp:disabled{background:#1E293B;color:#4B5563;cursor:not-allowed}
+.bp:disabled{background:#1E293B;color:#8391A5;cursor:not-allowed}
 .cr{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
-.ml{color:#374151;font-size:11px}
-.pill{background:#0D0D14;border:1px solid #2D3748;color:#4B5563;padding:4px 12px;border-radius:16px;cursor:pointer;font-size:11px;font-family:inherit;transition:all .15s}
+.ml{color:#64748B;font-size:11px}
+.pill{background:#0D0D14;border:1px solid #2D3748;color:#8391A5;padding:4px 12px;border-radius:16px;cursor:pointer;font-size:11px;font-family:inherit;transition:all .15s}
 .pill.active{background:#1E3A5F;border-color:#2563EB;color:#93C5FD}
 .urr{margin-top:10px;display:none}
 .urr.open{display:flex;gap:8px}
@@ -78,8 +86,8 @@ nav{background:#0D0D14;border-bottom:1px solid #1E293B;padding:0 20px;display:fl
 .uz{border:1px dashed #2D3748;border-radius:6px;padding:10px 14px;display:flex;align-items:center;gap:10px;cursor:pointer;transition:all .2s;margin-top:10px}
 .uz:hover,.uz.drag-over{border-color:#3B82F6;background:#0F1D35}
 .uz input[type=file]{display:none}
-.utm{color:#4B5563;font-size:11px}
-.uts{color:#1E293B;font-size:10px}
+.utm{color:#8391A5;font-size:11px}
+.uts{color:#64748B;font-size:10px}
 .uzb{background:#0F2027;border:1px solid #164E63;border-radius:4px;color:#22D3EE;font-size:11px;padding:3px 10px;display:none;align-items:center;gap:6px}
 .uzb.on{display:flex}
 /* PROGRESS */
@@ -90,7 +98,7 @@ nav{background:#0D0D14;border-bottom:1px solid #1E293B;padding:0 20px;display:fl
 @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(.8)}}
 .pl{color:#60A5FA;font-size:11px}
 .ps{display:flex;gap:6px;flex-wrap:wrap}
-.stg{background:#0D0D14;border:1px solid #1E293B;color:#374151;padding:2px 8px;border-radius:10px;font-size:10px;transition:all .3s}
+.stg{background:#0D0D14;border:1px solid #1E293B;color:#64748B;padding:2px 8px;border-radius:10px;font-size:10px;transition:all .3s}
 .stg.active{border-color:#3B82F6;color:#93C5FD;background:#0F1D35}
 .stg.done{border-color:#166534;color:#4ADE80;background:#0D1F0D}
 .lav{margin-top:10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:8px}
@@ -100,7 +108,7 @@ nav{background:#0D0D14;border-bottom:1px solid #1E293B;padding:0 20px;display:fl
 .las{font-size:18px;font-weight:700}
 .lab{height:2px;background:#1E293B;border-radius:1px;margin:3px 0}
 .laf{height:2px;border-radius:1px;transition:width .6s}
-.lasm{font-size:9px;color:#374151;line-height:1.4}
+.lasm{font-size:9px;color:#64748B;line-height:1.4}
 .lsv{margin-top:8px}
 .lsi{font-size:10px;padding:2px 0;border-bottom:1px solid #111827;display:flex;gap:6px}
 .sb{color:#4ADE80}.sb2{color:#F87171}
@@ -112,7 +120,7 @@ nav{background:#0D0D14;border-bottom:1px solid #1E293B;padding:0 20px;display:fl
 .cbi{color:#F59E0B;font-size:16px;flex-shrink:0}
 .cbt{color:#FCD34D;font-size:11px;font-weight:600;margin-bottom:3px}
 .cbb{color:#92400E;font-size:10px;line-height:1.5}
-.cbc{margin-left:auto;color:#374151;cursor:pointer;font-size:14px}
+.cbc{margin-left:auto;color:#64748B;cursor:pointer;font-size:14px}
 /* VERDICT */
 .vc{border-radius:8px;padding:18px 22px;margin-bottom:14px;display:none}
 .vc.on{display:block}
@@ -128,7 +136,7 @@ nav{background:#0D0D14;border-bottom:1px solid #1E293B;padding:0 20px;display:fl
 .vb.hold,.vb.neutral,.vb.medium{color:#F59E0B}
 .vb.sell,.vb.bearish,.vb.high{color:#EF4444}
 .vc_conf{color:#6B7280;font-size:12px}
-.vmeta{color:#374151;font-size:10px;margin-top:3px}
+.vmeta{color:#64748B;font-size:10px;margin-top:3px}
 .rn{background:#1A1205;border:1px solid #92400E;border-radius:3px;padding:3px 8px;font-size:10px;color:#FCD34D;display:inline-block;margin-top:6px}
 .trow{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
 .tb{background:#111827;border:1px solid #1E293B;color:#6B7280;padding:5px 12px;border-radius:4px;cursor:pointer;font-size:10px;font-family:inherit;transition:all .15s}
@@ -151,9 +159,9 @@ nav{background:#0D0D14;border-bottom:1px solid #1E293B;padding:0 20px;display:fl
 .sv{font-size:20px;font-weight:700}
 .sbar{height:3px;background:#1E293B;border-radius:2px;margin:5px 0}
 .sfill{height:3px;border-radius:2px;transition:width .8s}
-.ssum{font-size:10px;color:#4B5563;line-height:1.6}
+.ssum{font-size:10px;color:#8391A5;line-height:1.6}
 .apts{margin-top:7px}
-.apt{font-size:9px;color:#374151;padding:1px 0}
+.apt{font-size:9px;color:#64748B;padding:1px 0}
 .apt a{color:#3B82F6;text-decoration:none}.apt a:hover{text-decoration:underline}
 /* WHAT WOULD CHANGE */
 .wwcp{background:#0D0D14;border:1px solid #2D3748;border-radius:6px;padding:14px;margin-bottom:12px;display:none}
@@ -161,9 +169,9 @@ nav{background:#0D0D14;border-bottom:1px solid #1E293B;padding:0 20px;display:fl
 .wwct{color:#F59E0B;font-size:10px;font-weight:600;margin-bottom:10px;letter-spacing:.5px}
 .wwci{display:flex;gap:10px;padding:6px 0;border-bottom:1px solid #111827;align-items:flex-start}
 .wwci:last-child{border-bottom:none}
-.wwcn{color:#374151;font-size:10px;font-weight:700;min-width:16px}
+.wwcn{color:#64748B;font-size:10px;font-weight:700;min-width:16px}
 .wwcs{color:#CBD5E1;font-size:10px;font-weight:600;min-width:90px}
-.wwcv{font-size:10px;color:#4B5563;flex:1;line-height:1.5}
+.wwcv{font-size:10px;color:#8391A5;flex:1;line-height:1.5}
 .wwcm{color:#F59E0B;font-size:10px;margin-top:8px;padding-top:8px;border-top:1px solid #1E293B}
 /* DEBATE */
 .dg{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
@@ -172,24 +180,24 @@ nav{background:#0D0D14;border-bottom:1px solid #1E293B;padding:0 20px;display:fl
 .dc.bear{background:#1A0808;border:1px solid #991B1B}
 .dc h4{font-size:10px;font-weight:600;margin-bottom:7px}
 .dc h4.bull{color:#4ADE80}.dc h4.bear{color:#F87171}
-.dc p{font-size:10px;color:#4B5563;line-height:1.7}
+.dc p{font-size:10px;color:#8391A5;line-height:1.7}
 .jb{background:#130E20;border:1px solid #4C1D95;border-radius:6px;padding:10px 14px;margin-bottom:12px}
 .jl{color:#A78BFA;font-size:10px;font-weight:600;margin-bottom:4px}
-.jt{color:#4B5563;font-size:10px;line-height:1.7}
+.jt{color:#8391A5;font-size:10px;line-height:1.7}
 /* FOLLOW-UP */
 .fup{margin-bottom:14px;display:none}
 .fup.on{display:block}
-.fupt{color:#374151;font-size:10px;letter-spacing:.5px;margin-bottom:8px;text-transform:uppercase}
+.fupt{color:#64748B;font-size:10px;letter-spacing:.5px;margin-bottom:8px;text-transform:uppercase}
 .fupqs{display:flex;flex-direction:column;gap:6px}
-.fupq{background:#0D0D14;border:1px solid #1E293B;border-radius:5px;padding:8px 12px;cursor:pointer;font-size:11px;color:#4B5563;text-align:left;font-family:inherit;transition:all .15s;display:flex;align-items:center;gap:8px}
+.fupq{background:#0D0D14;border:1px solid #1E293B;border-radius:5px;padding:8px 12px;cursor:pointer;font-size:11px;color:#8391A5;text-align:left;font-family:inherit;transition:all .15s;display:flex;align-items:center;gap:8px}
 .fupq:hover{background:#111827;border-color:#2D3748;color:#CBD5E1}
-.fupq::before{content:"→";color:#374151;flex-shrink:0}
+.fupq::before{content:"→";color:#64748B;flex-shrink:0}
 /* ACCURACY */
 .acst{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}
 .acsi{background:#111827;border:1px solid #1E293B;border-radius:4px;padding:10px;text-align:center}
 .acv{font-size:20px;font-weight:700;color:#E2E8F0}
 .acv.pos{color:#22C55E}.acv.neg{color:#EF4444}
-.acl{font-size:9px;color:#374151;margin-top:3px}
+.acl{font-size:9px;color:#64748B;margin-top:3px}
 .acrow{font-size:10px;padding:5px 0;border-bottom:1px solid #111827;display:flex;gap:8px;align-items:center}
 .acrow:last-child{border-bottom:none}
 /* ACTIONS + HISTORY */
@@ -198,9 +206,9 @@ nav{background:#0D0D14;border-bottom:1px solid #1E293B;padding:0 20px;display:fl
 .ba:hover{background:#1E293B;color:#CBD5E1}
 .ba.acc{background:#4C1D95;border-color:#6D28D9;color:#DDD6FE}
 .ba.acc:hover{background:#6D28D9}
-.stit{color:#374151;font-size:10px;letter-spacing:1px;text-transform:uppercase;margin-bottom:8px}
+.stit{color:#64748B;font-size:10px;letter-spacing:1px;text-transform:uppercase;margin-bottom:8px}
 .ht{width:100%;border-collapse:collapse}
-.ht th{background:#0D0D14;color:#374151;font-size:10px;font-weight:600;text-align:left;padding:7px 10px;border-bottom:1px solid #1E293B}
+.ht th{background:#0D0D14;color:#64748B;font-size:10px;font-weight:600;text-align:left;padding:7px 10px;border-bottom:1px solid #1E293B}
 .ht td{padding:7px 10px;font-size:10px;border-bottom:1px solid #111827}
 .ht tr:hover td{background:#0D0D14}
 .badge{display:inline-block;padding:2px 6px;border-radius:3px;font-size:9px;font-weight:600}
@@ -210,28 +218,28 @@ nav{background:#0D0D14;border-bottom:1px solid #1E293B;padding:0 20px;display:fl
 .badge.compare{background:#1E3A5F;color:#60A5FA}
 .badge.portfolio{background:#0C4A6E;color:#38BDF8}
 .warn{color:#F87171}
-.dis{color:#1E293B;font-size:10px;text-align:center;padding:16px 0 6px;border-top:1px solid #111827;margin-top:16px}
+.dis{color:#64748B;font-size:10px;text-align:center;padding:16px 0 6px;border-top:1px solid #111827;margin-top:16px}
 /* SIDEBAR */
 .sidebar{display:flex;flex-direction:column;gap:12px}
 .panel{background:#111827;border:1px solid #1E293B;border-radius:8px;padding:14px}
-.pt{color:#374151;font-size:10px;font-weight:600;letter-spacing:1px;text-transform:uppercase;margin-bottom:10px}
+.pt{color:#64748B;font-size:10px;font-weight:600;letter-spacing:1px;text-transform:uppercase;margin-bottom:10px}
 .wli{display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid #0D0D14}
 .wli:last-child{border-bottom:none}
 .wlt{color:#E2E8F0;font-size:11px;cursor:pointer;display:flex;align-items:center;gap:6px}
 .wlt:hover{color:#3B82F6}
 .wlt img{width:16px;height:16px;border-radius:2px;background:#1E293B}
-.wlp{color:#4B5563;font-size:10px}
-.wlr{color:#374151;cursor:pointer;font-size:13px}.wlr:hover{color:#EF4444}
+.wlp{color:#8391A5;font-size:10px}
+.wlr{color:#64748B;cursor:pointer;font-size:13px}.wlr:hover{color:#EF4444}
 .wla{display:flex;gap:6px;margin-top:8px}
 .wla input{flex:1;background:#0D0D14;border:1px solid #2D3748;border-radius:4px;color:#E2E8F0;font-family:inherit;font-size:11px;padding:5px 8px;outline:none}
 .wla button{background:#1E293B;border:1px solid #334155;color:#94A3B8;border-radius:4px;padding:5px 10px;font-size:10px;cursor:pointer;font-family:inherit}
 .ali{padding:6px 0;border-bottom:1px solid #0D0D14}
 .ali:last-child{border-bottom:none}
 .alt{color:#E2E8F0;font-size:11px;font-weight:600}
-.alp{color:#4B5563;font-size:9px}
+.alp{color:#8391A5;font-size:9px}
 .ald{font-size:9px}.ald.neg{color:#F87171}.ald.pos{color:#4ADE80}
-.aldis{color:#374151;font-size:10px;cursor:pointer;float:right}.aldis:hover{color:#EF4444}
-.ni{padding:6px 0;border-bottom:1px solid #0D0D14;font-size:10px;color:#4B5563;line-height:1.5;cursor:pointer}
+.aldis{color:#64748B;font-size:10px;cursor:pointer;float:right}.aldis:hover{color:#EF4444}
+.ni{padding:6px 0;border-bottom:1px solid #0D0D14;font-size:10px;color:#8391A5;line-height:1.5;cursor:pointer}
 .ni:hover{color:#94A3B8}
 </style>
 </head>
@@ -292,8 +300,8 @@ nav{background:#0D0D14;border-bottom:1px solid #1E293B;padding:0 20px;display:fl
   <span class="rb {{ rc }}" title="{{ r.reasoning or '' }}">{{ r.regime }}</span>
   <div class="nav-right">
     {% if current_user.is_authenticated %}
-      <span style="color:#475569;font-size:11px">{{ current_user.username }}</span>
-      <a href="#" onclick="showAcc();return false">📊 Accuracy</a>
+      <span class="nav-uname" style="color:#8391A5;font-size:11px">{{ current_user.username }}</span>
+      <a href="#" onclick="showAcc();return false">📊 Tracking</a>
       <div class="ndw" id="notifWrap" onclick="toggleNotifDropdown(event)" title="Notifications">
         <span style="color:#CBD5E1;font-size:16px">🔔</span>
         <div class="ndot {% if unread_count > 0 %}on{% endif %}" id="ndot"></div>
@@ -330,11 +338,11 @@ nav{background:#0D0D14;border-bottom:1px solid #1E293B;padding:0 20px;display:fl
                     <div style="color:#E2E8F0;font-size:11px;font-weight:600;margin-bottom:2px">
                       {{ n.ticker }}
                     </div>
-                    <div style="color:#4B5563;font-size:10px;line-height:1.5;
+                    <div style="color:#8391A5;font-size:10px;line-height:1.5;
                                 word-break:break-word">
                       {{ n.message[:120] }}
                     </div>
-                    <div style="color:#1E293B;font-size:9px;margin-top:3px">
+                    <div style="color:#64748B;font-size:9px;margin-top:3px">
                       {{ n.created[:16] }}
                     </div>
                   </div>
@@ -342,9 +350,9 @@ nav{background:#0D0D14;border-bottom:1px solid #1E293B;padding:0 20px;display:fl
               </div>
               {% endfor %}
             {% else %}
-              <div style="padding:24px 14px;text-align:center;color:#374151;font-size:11px">
+              <div style="padding:24px 14px;text-align:center;color:#64748B;font-size:11px">
                 No notifications yet.<br>
-                <span style="color:#1E293B;font-size:10px">
+                <span style="color:#64748B;font-size:10px">
                   They appear after BUY alerts, morning briefs, and price drops.
                 </span>
               </div>
@@ -402,7 +410,7 @@ nav{background:#0D0D14;border-bottom:1px solid #1E293B;padding:0 20px;display:fl
          ondragleave="this.classList.remove('drag-over')"
          ondrop="handleDrop(event)">
       <input type="file" id="fi" accept=".pdf,.csv" onchange="handleFile(this.files[0])">
-      <span style="color:#374151;font-size:18px">⬆</span>
+      <span style="color:#64748B;font-size:18px">⬆</span>
       <div><div class="utm">Drop PDF or CSV, or click to browse</div>
            <div class="uts">PDF: annual reports, earnings · CSV: portfolio (ticker, shares, cost_basis)</div></div>
       <div class="uzb" id="uzb"><span id="uzbn"></span><button onclick="clearFile(event)">✕</button></div>
@@ -464,7 +472,7 @@ nav{background:#0D0D14;border-bottom:1px solid #1E293B;padding:0 20px;display:fl
       <td><span class="badge {{ row.decision|lower }}">{{ row.decision }}</span></td>
       <td>{{ "%.1f"|format(row.confidence) }}%</td><td>{{ row.mode }}</td>
       <td>{% if row.has_document %}<span style="color:#22D3EE">📄 {{ row.doc_filename[:14] }}</span>{% else %}—{% endif %}</td>
-      <td style="color:#374151">{{ row.created }}</td>
+      <td style="color:#64748B">{{ row.created }}</td>
       <td {% if row.loops_run >= 3 %}class="warn"{% endif %}>{{ row.loops_run }}{% if row.loops_run >= 3 %} ⚠{% endif %}</td>
     </tr>
     {% endfor %}
@@ -477,15 +485,15 @@ nav{background:#0D0D14;border-bottom:1px solid #1E293B;padding:0 20px;display:fl
     <div id="wlitems">
       {% for ticker in watchlist %}
       <div class="wli" id="wl-{{ ticker }}">
-        <span class="wlt" onclick="anaWL('{{ ticker }}')">
+        <span class="wlt" data-tk="{{ ticker }}" onclick="anaWL(this.dataset.tk)">
           <img src="https://logo.clearbit.com/{{ ticker|lower }}.com" onerror="this.style.display='none'" width="16" height="16">{{ ticker }}
         </span>
         <div style="display:flex;align-items:center;gap:6px">
           <span class="wlp" id="wlp-{{ ticker }}">—</span>
-          <span class="wlr" onclick="rmWL('{{ ticker }}')">✕</span>
+          <span class="wlr" data-tk="{{ ticker }}" onclick="rmWL(this.dataset.tk)">✕</span>
         </div>
       </div>
-      {% else %}<div style="color:#374151;font-size:10px">No tickers yet</div>{% endfor %}
+      {% else %}<div style="color:#64748B;font-size:10px">No tickers yet</div>{% endfor %}
     </div>
     <div class="wla"><input type="text" id="wlinput" placeholder="Add ticker…" onkeydown="if(event.key==='Enter')addWL()"><button onclick="addWL()">Add</button></div>
   </div>
@@ -498,7 +506,7 @@ nav{background:#0D0D14;border-bottom:1px solid #1E293B;padding:0 20px;display:fl
         <div class="alp">@ ${{ "%.2f"|format(a.analysis_price) }} · Alert ${{ "%.2f"|format(a.alert_threshold) }}</div>
         {% if a.current_price %}<div class="ald {% if a.drop_pct < 0 %}neg{% else %}pos{% endif %}">${{ "%.2f"|format(a.current_price) }} ({{ "%.1f"|format(a.drop_pct) }}%)</div>{% endif %}
       </div>
-      {% else %}<div style="color:#374151;font-size:10px">BUY decisions auto-register alerts.</div>{% endfor %}
+      {% else %}<div style="color:#64748B;font-size:10px">BUY decisions auto-register alerts.</div>{% endfor %}
     </div>
   </div>
   {% if notifications %}
@@ -509,13 +517,13 @@ nav{background:#0D0D14;border-bottom:1px solid #1E293B;padding:0 20px;display:fl
   {% endif %}
   <div class="panel"><div class="pt">Macro Regime</div>
     <div style="color:#E2E8F0;font-size:11px;margin-bottom:6px">{{ regime.regime }}</div>
-    <div style="color:#4B5563;font-size:10px;line-height:1.6">{{ regime.reasoning or 'Run macro analysis to classify.' }}</div>
-    {% if regime.updated %}<div style="color:#1E293B;font-size:9px;margin-top:4px">Updated: {{ regime.updated[:16] }}</div>{% endif %}
+    <div style="color:#8391A5;font-size:10px;line-height:1.6">{{ regime.reasoning or 'Run macro analysis to classify.' }}</div>
+    {% if regime.updated %}<div style="color:#64748B;font-size:9px;margin-top:4px">Updated: {{ regime.updated[:16] }}</div>{% endif %}
   </div>
   {% if current_user.is_authenticated %}
   <div class="panel">
     <div class="pt">Email Notifications</div>
-    <div id="ep-loading" style="color:#374151;font-size:10px">Loading prefs…</div>
+    <div id="ep-loading" style="color:#64748B;font-size:10px">Loading prefs…</div>
     <div id="ep-prefs" style="display:none">
       <div style="display:flex;flex-direction:column;gap:8px">
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:11px;color:#94A3B8">
@@ -526,7 +534,7 @@ nav{background:#0D0D14;border-bottom:1px solid #1E293B;padding:0 20px;display:fl
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:11px;color:#94A3B8">
           <input type="checkbox" id="ep-morning" onchange="saveEmailPrefs()"
                  style="accent-color:#3B82F6">
-          Morning brief (7am watchlist check)
+          Morning brief (daily watchlist check)
         </label>
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:11px;color:#94A3B8">
           <input type="checkbox" id="ep-signout" onchange="saveEmailPrefs()"
@@ -539,9 +547,11 @@ nav{background:#0D0D14;border-bottom:1px solid #1E293B;padding:0 20px;display:fl
           Price drop alerts (10% trigger)
         </label>
       </div>
+      {% if is_admin %}
       <button onclick="testBrief()" style="margin-top:10px;background:#1E293B;border:1px solid #334155;
               color:#94A3B8;border-radius:4px;padding:5px 10px;font-size:10px;cursor:pointer;
-              font-family:inherit;width:100%">Test morning brief now</button>
+              font-family:inherit;width:100%">Send morning brief to all users (admin)</button>
+      {% endif %}
       <div id="ep-status" style="color:#4ADE80;font-size:10px;margin-top:6px;display:none">✓ Saved</div>
     </div>
   </div>
@@ -553,13 +563,21 @@ nav{background:#0D0D14;border-bottom:1px solid #1E293B;padding:0 20px;display:fl
 <div id="secAcc" style="display:none;max-width:900px;margin:0 auto;padding:20px">
   <div style="display:flex;align-items:center;gap:12px;margin-bottom:18px">
     <button class="ba" onclick="showMain()">← Back</button>
-    <span style="color:#E2E8F0;font-size:14px;font-weight:700">📊 Accuracy Dashboard</span>
+    <span style="color:#E2E8F0;font-size:14px;font-weight:700">📊 Forward Tracking vs SPY</span>
     <button class="ba" onclick="loadAcc()" style="margin-left:auto">Refresh</button>
   </div>
-  <div id="accCont"><div style="color:#374151;font-size:11px;padding:20px">Loading accuracy data…</div></div>
+  <div id="accCont"><div style="color:#64748B;font-size:11px;padding:20px">Loading accuracy data…</div></div>
 </div>
 
 <script>
+// SECURITY: LLM output, news text and user input are untrusted. Anything put
+// into innerHTML goes through esc(); links go through safeUrl().
+function esc(v){return String(v==null?'':v).replace(/[&<>"'`]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','`':'&#96;'}[c]));}
+function safeUrl(u){try{const x=new URL(u,location.href);return(x.protocol==='https:'||x.protocol==='http:')?x.href:'';}catch(e){return'';}}
+// CSRF: attach the token to every same-origin state-changing fetch.
+const CSRF=document.querySelector('meta[name="csrf-token"]').content;
+const _fetch=window.fetch.bind(window);
+window.fetch=(url,opts={})=>{const m=(opts.method||'GET').toUpperCase();if(m!=='GET'&&m!=='HEAD'){opts.headers=new Headers(opts.headers||{});opts.headers.set('X-CSRFToken',CSRF);}return _fetch(url,opts);};
 let CR=null,SF=null,SSE=null,CT="",obStep=0;
 let obProf={investor_type:"general",sectors_interest:[],has_portfolio:false};
 const AC={fundamental:"#3B82F6",sentiment:"#EC4899",insider:"#22C55E",macro:"#8B5CF6"};
@@ -586,7 +604,7 @@ function setMode(el,mode){document.querySelectorAll('.pill').forEach(p=>{if(!p.i
 // AUTOCOMPLETE
 let acT=null;
 async function fetchAC(val){const m=val.match(/\b[A-Z]{2,5}\b/g);const q=m?m[m.length-1]:val.slice(-8);if(!q||q.length<1){document.getElementById('acd').classList.remove('open');return;}try{const r=await fetch('/ticker_search?q='+encodeURIComponent(q));const d=await r.json();renderAC(d.results||[]);}catch(e){}}
-function renderAC(items){const d=document.getElementById('acd');if(!items.length){d.classList.remove('open');return;}d.innerHTML=items.map(t=>'<div class="aci" onclick="selTk(\''+t.ticker+'\')"><img class="acl" src="'+t.logo+'" onerror="this.style.display=\'none\'" alt=""><span class="act">'+t.ticker+'</span><span class="acn">'+t.name.substring(0,26)+'</span><span class="acs">'+(t.sector||'')+'</span></div>').join('');d.classList.add('open');}
+function renderAC(items){const d=document.getElementById('acd');if(!items.length){d.classList.remove('open');return;}d.innerHTML=items.map(t=>'<div class="aci" data-tk="'+esc(t.ticker)+'" onclick="selTk(this.dataset.tk)"><img class="acl" src="'+esc(safeUrl(t.logo))+'" onerror="this.style.display=\'none\'" alt=""><span class="act">'+esc(t.ticker)+'</span><span class="acn">'+esc(String(t.name||'').substring(0,26))+'</span><span class="acs">'+esc(t.sector||'')+'</span></div>').join('');d.classList.add('open');}
 function selTk(tk){const inp=document.getElementById('gi');if(!inp.value.trim())inp.value='Should I invest in '+tk+' stock?';else{const m=inp.value.match(/\b[A-Z]{2,5}\b/g);if(m)inp.value=inp.value.replace(m[m.length-1],tk);else inp.value=inp.value.trim()+' '+tk;}document.getElementById('acd').classList.remove('open');}
 
 // FILE
@@ -602,9 +620,9 @@ async function fetchUrl(){const url=document.getElementById('ru').value.trim();i
 function connectSSE(sid){if(SSE)SSE.close();SSE=new EventSource('/stream/'+sid);
 SSE.addEventListener('stage',e=>{const d=JSON.parse(e.data);document.getElementById('pbl').textContent=d.detail||d.stage;const id=SM[d.stage];if(id){document.querySelectorAll('.stg').forEach(s=>{if(s.classList.contains('active'))s.classList.replace('active','done')});document.getElementById(id)?.classList.add('active');}});
 SSE.addEventListener('agent',e=>{const d=JSON.parse(e.data);if(d.status==='done')renderLA(d);});
-SSE.addEventListener('signal',e=>{const d=JSON.parse(e.data);const sv=document.getElementById('lsv');const div=document.createElement('div');div.className='lsi';div.innerHTML='<span class="'+(d.bullish?'sb':'sb2')+'">'+(d.bullish?'▲':'▼')+'</span><span style="color:#4B5563">'+d.value.substring(0,70)+'</span>';sv.prepend(div);if(sv.children.length>4)sv.lastChild.remove();});
+SSE.addEventListener('signal',e=>{const d=JSON.parse(e.data);const sv=document.getElementById('lsv');const div=document.createElement('div');div.className='lsi';div.innerHTML='<span class="'+(d.bullish?'sb':'sb2')+'">'+(d.bullish?'▲':'▼')+'</span><span style="color:#8391A5">'+esc(String(d.value||'').substring(0,70))+'</span>';sv.prepend(div);if(sv.children.length>4)sv.lastChild.remove();});
 SSE.addEventListener('done',()=>{document.querySelectorAll('.stg').forEach(s=>s.classList.add('done'));SSE.close();});}
-function renderLA(d){const g=document.getElementById('lav');let c=document.getElementById('la-'+d.agent);if(!c){c=document.createElement('div');c.className='la';c.id='la-'+d.agent;g.appendChild(c);}const col=AC[d.agent]||'#94A3B8';c.innerHTML='<div class="lan '+d.agent+'">'+d.agent.toUpperCase()+'</div><div class="las" style="color:'+col+'">'+d.score.toFixed(0)+'</div><div class="lab"><div class="laf" style="width:'+d.score+'%;background:'+col+'"></div></div><div class="lasm">'+d.summary+'</div>';}
+function renderLA(d){const g=document.getElementById('lav');let c=document.getElementById('la-'+d.agent);if(!c){c=document.createElement('div');c.className='la';c.id='la-'+d.agent;g.appendChild(c);}const col=AC[d.agent]||'#94A3B8';const sc=Math.max(0,Math.min(100,+d.score||0));c.innerHTML='<div class="lan '+esc(d.agent)+'">'+esc(String(d.agent).toUpperCase())+'</div><div class="las" style="color:'+col+'">'+sc.toFixed(0)+'</div><div class="lab"><div class="laf" style="width:'+sc+'%;background:'+col+'"></div></div><div class="lasm">'+esc(d.summary)+'</div>';}
 
 // MAIN RUNNER
 async function runAnalysis(){
@@ -642,21 +660,20 @@ function renderResult(data){
   if(mode==='compare'){document.getElementById('vb').textContent='Winner: '+data.winner;document.getElementById('vb').className='vb buy';document.getElementById('vconf').textContent=data.confidence+'% confidence';document.getElementById('vmeta').textContent=data.winner+': '+data.winner_decision+'  |  '+data.loser+': '+data.loser_decision;document.getElementById('jt').textContent=data.reasoning||'';document.getElementById('ds').style.display='block';document.getElementById('bcase').textContent=(data.winner_strengths||[]).join(' · ');document.getElementById('becase').textContent=(data.loser_weaknesses||[]).join(' · ');}
   else if(mode==='macro'){const st=(data.overall_stance||'NEUTRAL').toLowerCase();document.getElementById('vb').textContent=data.overall_stance;document.getElementById('vb').className='vb '+st;document.getElementById('vconf').textContent=data.confidence+'% confidence';document.getElementById('vmeta').textContent=data.equity_implication||'';document.getElementById('jt').textContent=data.summary||'';document.getElementById('ds').style.display='block';document.getElementById('bcase').textContent='Favoured: '+(data.sectors_favoured||[]).join(', ');document.getElementById('becase').textContent='Avoid: '+(data.sectors_avoid||[]).join(', ');}
   else if(mode==='portfolio'){const rk=(data.overall_risk||'MEDIUM').toLowerCase();document.getElementById('vb').textContent='Portfolio: '+data.overall_risk;document.getElementById('vb').className='vb '+rk;document.getElementById('vconf').textContent=data.confidence+'% confidence';document.getElementById('vmeta').textContent='Analysed: '+(data.holdings_analysed||[]).join(', ')+'  |  Rebalance: '+(data.rebalance_needed?'YES':'No');document.getElementById('jt').textContent=data.summary||'';document.getElementById('ds').style.display='block';document.getElementById('bcase').textContent=(data.recommendations||[]).join(' · ');document.getElementById('becase').textContent=data.concentration_risk||'';}
-  else{const dec=(data.decision||'HOLD').toLowerCase();CT=data.ticker||'';document.getElementById('vb').textContent=data.decision;document.getElementById('vb').className='vb '+dec;document.getElementById('vconf').textContent=data.confidence+'%  ·  Bull '+data.debate?.bull_score+'% vs Bear '+data.debate?.bear_score+'%';document.getElementById('vmeta').textContent=data.ticker+'  ·  '+data.loops_run+' loop(s)'+(data.low_confidence?' · ⚠ LOW CONFIDENCE':'')+(data.alert_registered?' · 🔔 Alert @ $'+data.alert_price?.toFixed(2):'');if(data.regime_note){const rn=document.getElementById('rn');rn.textContent=data.regime_note;rn.style.display='inline-block';}renderSigs(data);document.getElementById('ds').style.display='block';document.getElementById('bcase').textContent=data.bull_case||'';document.getElementById('becase').textContent=data.bear_case||'';document.getElementById('jt').textContent=data.judge_reasoning||'';const wb=document.getElementById('wlBtn');if(wb)wb.textContent='+ '+CT+' to watchlist';}
+  else{const dec=(data.decision||'HOLD').toLowerCase();CT=data.ticker||'';document.getElementById('vb').textContent=data.decision;document.getElementById('vb').className='vb '+dec;const scd=data.scorecard||{};document.getElementById('vconf').textContent=data.confidence+'% computed confidence  ·  composite '+(scd.composite!=null?scd.composite+'/100':'—')+(scd.thresholds?'  (BUY ≥ '+scd.thresholds.buy+', SELL ≤ '+scd.thresholds.sell+')':'');document.getElementById('vmeta').textContent=data.ticker+'  ·  '+data.loops_run+' loop(s)'+(data.low_confidence?' · ⚠ LOW CONFIDENCE':'')+(data.alert_registered?' · 🔔 Alert @ $'+data.alert_price?.toFixed(2):'');if(data.regime_note){const rn=document.getElementById('rn');rn.textContent=data.regime_note;rn.style.display='inline-block';}renderSigs(data);document.getElementById('ds').style.display='block';document.getElementById('bcase').textContent=data.bull_case||'';document.getElementById('becase').textContent=data.bear_case||'';document.getElementById('jt').textContent=data.judge_reasoning||'';const wb=document.getElementById('wlBtn');if(wb)wb.textContent='+ '+CT+' to watchlist';}
   document.getElementById('actbar').style.display='flex';
 }
 
-function renderSigs(data){const g=document.getElementById('sgd');g.innerHTML='';const ra=data.reasoning||{};const aa=data.audit_trail?.agents||{};for(const [agent,sum] of Object.entries(ra)){const sc=gScore(sum,agent);const col=AC[agent]||'#94A3B8';const au=aa[agent]||{};const pts=au.data_points||[];const src=au.source_label||'live';let ah='';pts.slice(0,3).forEach(p=>{ah+='<div class="apt">'+(p.url?'<a href="'+p.url+'" target="_blank">🔗 ':'')+p.text.substring(0,60)+(p.url?'</a>':'')+'</div>';});const c=document.createElement('div');c.className='sc';c.innerHTML='<div class="ah '+agent+'"><span>'+agent.toUpperCase()+' '+(AW[agent]||'1×')+'</span><span class="stag '+(src.includes('document')?'document':'live')+'">'+(src.includes('document')?'doc':'live')+'</span></div><div class="sv" style="color:'+col+'">'+sc+'<span style="font-size:11px;font-weight:400;color:#374151">/100</span></div><div class="sbar"><div class="sfill" style="width:'+sc+'%;background:'+col+'"></div></div><div class="ssum">'+sum.substring(0,100)+(sum.length>100?'…':'')+'</div>'+(ah?'<div class="apts">'+ah+'</div>':'');g.appendChild(c);}}
-function gScore(s,a){const sl=s.toLowerCase();if(a==='insider')return sl.includes('cluster')||sl.includes('buy')?80:sl.includes('sell')?25:50;return sl.includes('strong')||sl.includes('bullish')||sl.includes('robust')?72:sl.includes('weak')||sl.includes('bearish')||sl.includes('concern')?35:55;}
+function renderSigs(data){const g=document.getElementById('sgd');g.innerHTML='';const ra=data.reasoning||{};const aa=data.audit_trail?.agents||{};const fs=(data.scorecard||{}).factors||{};for(const [agent,sum] of Object.entries(ra)){const f=fs[agent]||{};const au=aa[agent]||{};const has=typeof f.score==='number';const sc=has?Math.round(f.score):null;const cov=typeof f.coverage==='number'?Math.round(f.coverage*100):null;const col=AC[agent]||'#94A3B8';const pts=au.data_points||[];const src=au.source_label||'live';let ah='';pts.slice(0,4).forEach(p=>{const u=safeUrl(p.url||'');const t=esc(String(p.text||'').substring(0,70));ah+='<div class="apt">'+(u?'<a href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">🔗 '+t+'</a>':t)+(p.computed?'':' <span style="color:#64748B">(narrative)</span>')+'</div>';});const c=document.createElement('div');c.className='sc';c.innerHTML='<div class="ah '+esc(agent)+'"><span>'+esc(agent.toUpperCase())+' '+(AW[agent]||'1×')+'</span><span class="stag '+(src.includes('document')?'document':'live')+'">'+(src.includes('document')?'doc':'live')+'</span></div><div class="sv" style="color:'+col+'">'+(has?sc:'n/a')+'<span style="font-size:11px;font-weight:400;color:#64748B">/100'+(cov!=null?' · '+cov+'% data':'')+'</span></div><div class="sbar"><div class="sfill" style="width:'+(has?sc:0)+'%;background:'+col+'"></div></div><div class="ssum">'+esc(sum.substring(0,100))+(sum.length>100?'…':'')+'</div>'+(ah?'<div class="apts">'+ah+'</div>':'');g.appendChild(c);}}
 
 // PLAIN ENGLISH
-async function togglePE(){const p=document.getElementById('pep');const btn=document.getElementById('btnPE');if(p.classList.contains('on')){p.classList.remove('on');btn.classList.remove('peon');return;}btn.textContent='Loading…';btn.disabled=true;try{const r=await fetch('/plain_english',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({result:CR})});const d=await r.json();if(d.error){showErr(d.error);return;}document.getElementById('pev').textContent=d.verdict_plain||'';const g=document.getElementById('pag');g.innerHTML='';for(const [agent,text] of Object.entries(d.reasoning_plain||{})){const c=document.createElement('div');c.className='sc';c.innerHTML='<div class="ah '+agent+'" style="margin-bottom:8px">'+agent.toUpperCase()+'</div><div style="font-size:11px;color:#CBD5E1;line-height:1.6">'+text+'</div>';g.appendChild(c);}document.getElementById('peb').textContent=d.bottom_line||'';p.classList.add('on');btn.classList.add('peon');}catch(e){showErr('Plain English failed');}finally{btn.textContent='🔤 Plain English';btn.disabled=false;}}
+async function togglePE(){const p=document.getElementById('pep');const btn=document.getElementById('btnPE');if(p.classList.contains('on')){p.classList.remove('on');btn.classList.remove('peon');return;}btn.textContent='Loading…';btn.disabled=true;try{const r=await fetch('/plain_english',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({result:CR})});const d=await r.json();if(d.error){showErr(d.error);return;}document.getElementById('pev').textContent=d.verdict_plain||'';const g=document.getElementById('pag');g.innerHTML='';for(const [agent,text] of Object.entries(d.reasoning_plain||{})){const c=document.createElement('div');c.className='sc';c.innerHTML='<div class="ah '+esc(agent)+'" style="margin-bottom:8px">'+esc(String(agent).toUpperCase())+'</div><div style="font-size:11px;color:#CBD5E1;line-height:1.6">'+esc(text)+'</div>';g.appendChild(c);}document.getElementById('peb').textContent=d.bottom_line||'';p.classList.add('on');btn.classList.add('peon');}catch(e){showErr('Plain English failed');}finally{btn.textContent='🔤 Plain English';btn.disabled=false;}}
 
 // WHAT WOULD CHANGE
-async function toggleWWC(){const p=document.getElementById('wwcp');const btn=document.getElementById('btnWWC');if(p.classList.contains('on')){p.classList.remove('on');btn.classList.remove('active');return;}btn.textContent='Loading…';btn.disabled=true;try{const r=await fetch('/what_would_change',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({result:CR})});const d=await r.json();if(d.error){showErr(d.error);return;}document.getElementById('wwci').innerHTML=(d.conditions||[]).map((c,i)=>'<div class="wwci"><span class="wwcn">'+(i+1)+'</span><span class="wwcs">'+(c.signal||'')+'</span><div class="wwcv"><div>Now: <strong style="color:#CBD5E1">'+(c.current_value||'')+'</strong></div><div>Needs: <strong style="color:#F59E0B">'+(c.threshold||'')+'</strong></div><div style="color:#374151;margin-top:2px">'+(c.explanation||'')+'</div></div></div>').join('');document.getElementById('wwcm').textContent=d.monitoring_tip?'📅 Watch weekly: '+d.monitoring_tip:'';p.classList.add('on');btn.classList.add('active');}catch(e){showErr('Could not load conditions');}finally{btn.textContent='🎯 What would change this?';btn.disabled=false;}}
+async function toggleWWC(){const p=document.getElementById('wwcp');const btn=document.getElementById('btnWWC');if(p.classList.contains('on')){p.classList.remove('on');btn.classList.remove('active');return;}btn.textContent='Loading…';btn.disabled=true;try{const r=await fetch('/what_would_change',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({result:CR})});const d=await r.json();if(d.error){showErr(d.error);return;}document.getElementById('wwci').innerHTML=(d.conditions||[]).map((c,i)=>'<div class="wwci"><span class="wwcn">'+(i+1)+'</span><span class="wwcs">'+esc(c.signal)+'</span><div class="wwcv"><div>Now: <strong style="color:#CBD5E1">'+esc(c.current_value)+'</strong></div><div>Needs: <strong style="color:#F59E0B">'+esc(c.threshold)+'</strong></div><div style="color:#64748B;margin-top:2px">'+esc(c.explanation)+'</div></div></div>').join('');document.getElementById('wwcm').textContent=d.monitoring_tip?'📅 Watch weekly: '+d.monitoring_tip:'';p.classList.add('on');btn.classList.add('active');}catch(e){showErr('Could not load conditions');}finally{btn.textContent='🎯 What would change this?';btn.disabled=false;}}
 
 // FOLLOW-UP
-async function loadFUP(result){try{const r=await fetch('/follow_up_questions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({result})});const d=await r.json();const qs=d.questions||[];if(!qs.length)return;document.getElementById('fupqs').innerHTML=qs.map(q=>'<button class="fupq" onclick="askFUP(this)">'+q+'</button>').join('');document.getElementById('fup').classList.add('on');}catch(e){}}
+async function loadFUP(result){try{const r=await fetch('/follow_up_questions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({result})});const d=await r.json();const qs=d.questions||[];if(!qs.length)return;document.getElementById('fupqs').innerHTML=qs.map(q=>'<button class="fupq" onclick="askFUP(this)">'+esc(q)+'</button>').join('');document.getElementById('fup').classList.add('on');}catch(e){}}
 function askFUP(btn){document.getElementById('gi').value=btn.textContent;document.getElementById('fup').classList.remove('on');runAnalysis();}
 
 // WHAT CHANGED BANNER
@@ -666,21 +683,21 @@ async function loadChanged(ticker){if(!ticker)return;try{const r=await fetch('/w
 async function dlPDF(){if(!CR)return;const btn=event.target;btn.textContent='Generating…';btn.disabled=true;try{const r=await fetch('/pdf',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({result:CR})});if(!r.ok){showErr('PDF failed');return;}const blob=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='afde_'+(CR.ticker||'analysis')+'_'+new Date().toISOString().slice(0,10)+'.pdf';a.click();}catch(e){showErr('PDF failed');}finally{btn.textContent='📄 Export PDF';btn.disabled=false;}}
 
 // ACCURACY
-async function loadAcc(){const el=document.getElementById('accCont');el.innerHTML='<div style="color:#374151;font-size:11px">Loading…</div>';try{const r=await fetch('/backtest');const d=await r.json();const s=d.stats||{};if(!s.total_resolved){el.innerHTML='<div style="background:#111827;border:1px solid #1E293B;border-radius:6px;padding:20px"><p style="color:#4B5563;font-size:11px">'+(s.message||'No resolved decisions yet.')+'</p><p style="color:#374151;font-size:10px;margin-top:8px">Pending: '+(s.pending||0)+' decision(s) awaiting 30-day outcome.</p></div>';return;}const pct=v=>v!=null?(v>=0?'<span style="color:#22C55E">+'+v+'%</span>':'<span style="color:#EF4444">'+v+'%</span>'):'—';el.innerHTML='<div style="background:#111827;border:1px solid #1E293B;border-radius:6px;padding:16px"><div style="color:#374151;font-size:10px;font-weight:600;text-transform:uppercase;margin-bottom:10px">Performance — '+s.total_resolved+' resolved decisions</div><div class="acst"><div class="acsi"><div class="acv '+(s.buy_avg_return>=0?'pos':'neg')+'">'+(s.buy_avg_return!=null?s.buy_avg_return+'%':'—')+'</div><div class="acl">BUY avg 30d return ('+s.buy_count+')</div></div><div class="acsi"><div class="acv">'+(s.buy_win_rate!=null?s.buy_win_rate+'%':'—')+'</div><div class="acl">BUY win rate</div></div><div class="acsi"><div class="acv '+((s.overall_avg_return||0)>=0?'pos':'neg')+'">'+(s.overall_avg_return!=null?s.overall_avg_return+'%':'—')+'</div><div class="acl">Overall avg</div></div></div>'+(s.recent_outcomes||[]).map(o=>'<div class="acrow"><span style="color:#E2E8F0;min-width:50px">'+o.ticker+'</span><span class="badge '+o.decision.toLowerCase()+'">'+o.decision+'</span><span style="color:#374151;min-width:60px">'+o.date+'</span><span style="flex:1">'+pct(o.return_30d)+'</span><span style="color:'+(o.outcome==='outperformed'?'#4ADE80':o.outcome==='underperformed'?'#F87171':'#6B7280')+';font-size:9px">'+o.outcome+'</span></div>').join('')+'<div style="color:#374151;font-size:10px;margin-top:10px">Pending: '+(s.pending||0)+' decision(s)</div></div>';}catch(e){el.innerHTML='<div style="color:#F87171">Failed to load accuracy data</div>';}}
+async function loadAcc(){const el=document.getElementById('accCont');el.innerHTML='<div style="color:#64748B;font-size:11px">Loading…</div>';try{const r=await fetch('/backtest');const d=await r.json();const s=d.stats||{};const note='<p style="color:#64748B;font-size:10px;margin-top:8px">Forward tracking: each verdict is scored '+(s.horizon_days||30)+' days after it was made against SPY over the same window. BUY wins if it beat SPY, SELL wins if it lagged SPY; HOLD is tracked but excluded from the win rate. Past verdicts are not backtested (LLM look-ahead bias).</p>';if(!s.total_resolved){el.innerHTML='<div style="background:#111827;border:1px solid #1E293B;border-radius:6px;padding:20px"><p style="color:#8391A5;font-size:11px">'+esc(s.message||'No resolved verdicts yet.')+'</p><p style="color:#64748B;font-size:10px;margin-top:8px">Pending: '+(+s.pending||0)+' verdict(s) awaiting their 30-day outcome.</p>'+note+'</div>';return;}const pct=v=>v!=null?(v>=0?'<span style="color:#22C55E">+'+(+v)+'%</span>':'<span style="color:#EF4444">'+(+v)+'%</span>'):'—';const tile=(v,l,sign)=>'<div class="acsi"><div class="acv '+(sign&&v!=null?(v>=0?'pos':'neg'):'')+'">'+(v!=null?(+v)+'%':'—')+'</div><div class="acl">'+l+'</div></div>';el.innerHTML='<div style="background:#111827;border:1px solid #1E293B;border-radius:6px;padding:16px"><div style="color:#64748B;font-size:10px;font-weight:600;text-transform:uppercase;margin-bottom:10px">Forward tracking vs SPY — '+(+s.total_resolved)+' resolved verdicts</div><div class="acst">'+tile(s.win_rate,'Win rate (BUY+SELL, '+((s.buy_count||0)+(s.sell_count||0))+')',false)+tile(s.buy_avg_excess,'BUY avg excess vs SPY ('+(+s.buy_count||0)+')',true)+tile(s.sell_avg_excess,'SELL avg excess vs SPY ('+(+s.sell_count||0)+')',true)+'</div><div class="acst">'+tile(s.buy_win_rate,'BUY win rate',false)+tile(s.sell_win_rate,'SELL win rate',false)+tile(s.hold_avg_excess,'HOLD avg excess ('+(+s.hold_count||0)+', not scored)',true)+'</div>'+(s.recent_outcomes||[]).map(o=>'<div class="acrow"><span style="color:#E2E8F0;min-width:50px">'+esc(o.ticker)+'</span><span class="badge '+esc(String(o.decision).toLowerCase())+'">'+esc(o.decision)+'</span><span style="color:#64748B;min-width:60px">'+esc(o.date)+'</span><span style="flex:1">'+pct(o.return_30d)+' <span style="color:#64748B">vs SPY</span> '+pct(o.spy_return_30d)+' <span style="color:#64748B">→ excess</span> '+pct(o.excess_return)+'</span><span style="color:'+(o.outcome==='win'?'#4ADE80':o.outcome==='loss'?'#F87171':'#6B7280')+';font-size:9px">'+esc(o.outcome)+'</span></div>').join('')+'<div style="color:#64748B;font-size:10px;margin-top:10px">Pending: '+(+s.pending||0)+' verdict(s)</div>'+note+'</div>';}catch(e){el.innerHTML='<div style="color:#F87171">Failed to load forward-tracking data</div>';}}
 
 // WATCHLIST
-async function addWL(){const inp=document.getElementById('wlinput');const t=inp.value.toUpperCase().trim();if(!t)return;const r=await fetch('/watchlist/add',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticker:t})});if((await r.json()).status==='added'){inp.value='';const items=document.getElementById('wlitems');if(items.querySelector('[style*="No tickers"]'))items.innerHTML='';const div=document.createElement('div');div.className='wli';div.id='wl-'+t;div.innerHTML='<span class="wlt" onclick="anaWL(\''+t+'\')"><img src="https://logo.clearbit.com/'+t.toLowerCase()+'.com" onerror="this.style.display=\'none\'" width="16" height="16">'+t+'</span><div style="display:flex;align-items:center;gap:6px"><span class="wlp" id="wlp-'+t+'">—</span><span class="wlr" onclick="rmWL(\''+t+'\')">✕</span></div>';items.appendChild(div);fetchWLP(t);}}
+async function addWL(){const inp=document.getElementById('wlinput');const t=inp.value.toUpperCase().trim();if(!t||!/^[A-Z0-9^][A-Z0-9.\-^=]{0,11}$/.test(t))return;const r=await fetch('/watchlist/add',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticker:t})});if((await r.json()).status==='added'){inp.value='';const items=document.getElementById('wlitems');if(items.querySelector('[style*="No tickers"]'))items.innerHTML='';const div=document.createElement('div');div.className='wli';div.id='wl-'+t;div.innerHTML='<span class="wlt" data-tk="'+esc(t)+'" onclick="anaWL(this.dataset.tk)"><img src="https://logo.clearbit.com/'+esc(t.toLowerCase())+'.com" onerror="this.style.display=\'none\'" width="16" height="16">'+esc(t)+'</span><div style="display:flex;align-items:center;gap:6px"><span class="wlp" id="wlp-'+esc(t)+'">—</span><span class="wlr" data-tk="'+esc(t)+'" onclick="rmWL(this.dataset.tk)">✕</span></div>';items.appendChild(div);fetchWLP(t);}}
 async function rmWL(t){await fetch('/watchlist/remove',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticker:t})});document.getElementById('wl-'+t)?.remove();}
 function anaWL(t){document.getElementById('gi').value='Should I invest in '+t+' stock?';runAnalysis();}
 async function toggleWL(){if(!CT)return;const ex=document.getElementById('wl-'+CT);if(ex)await rmWL(CT);else{document.getElementById('wlinput').value=CT;await addWL();}}
-async function fetchWLP(ticker){try{const r=await fetch('/ticker_info/'+ticker);const d=await r.json();const el=document.getElementById('wlp-'+ticker);if(el&&d.current_price){const chg=d.change_pct||0;const c=chg>=0?'#4ADE80':'#F87171';const pct=Math.abs(chg)<1?chg*100:chg;el.innerHTML='<span style="color:'+c+'">'+(chg>=0?'+':'')+pct.toFixed(1)+'%</span>';}}catch(e){}}
+async function fetchWLP(ticker){try{const r=await fetch('/ticker_info/'+ticker);const d=await r.json();const el=document.getElementById('wlp-'+ticker);if(el&&d.current_price){const chg=d.change_pct||0;const c=chg>=0?'#4ADE80':'#F87171';const pct=Math.abs(chg)<1?chg*100:chg;el.innerHTML='<span style="color:'+c+'">'+(chg>=0?'+':'')+(+pct).toFixed(1)+'%</span>';}}catch(e){}}
 function loadWLPrices(){document.querySelectorAll('.wlt').forEach(el=>{const t=el.textContent.trim();if(t&&!t.includes(' '))fetchWLP(t);});}
 
 // ALERTS
 async function disAlert(id){await fetch('/alerts/dismiss/'+id,{method:'POST'});document.getElementById('al-'+id)?.remove();}
 
 // HISTORY + EXPORT
-async function refreshHist(){try{const rows=await(await fetch('/history')).json();document.getElementById('hb').innerHTML=rows.map(r=>{const dec=(r.decision||'').toLowerCase();const doc=r.has_document?'<span style="color:#22D3EE">📄 '+r.doc_filename.substring(0,14)+'</span>':'—';const w=r.loops_run>=3?' class="warn"':'';return'<tr><td style="color:#CBD5E1">'+r.ticker+'</td><td><span class="badge '+dec+'">'+r.decision+'</span></td><td>'+(+r.confidence).toFixed(1)+'%</td><td>'+r.mode+'</td><td>'+doc+'</td><td style="color:#374151">'+r.created+'</td><td'+w+'>'+r.loops_run+(r.loops_run>=3?' ⚠':'')+'</td></tr>';}).join('');}catch(e){}}
+async function refreshHist(){try{const rows=await(await fetch('/history')).json();document.getElementById('hb').innerHTML=rows.map(r=>{const dec=esc((r.decision||'').toLowerCase());const doc=r.has_document?'<span style="color:#22D3EE">📄 '+esc(String(r.doc_filename||'').substring(0,14))+'</span>':'—';const w=r.loops_run>=3?' class="warn"':'';return'<tr><td style="color:#CBD5E1">'+esc(r.ticker)+'</td><td><span class="badge '+dec+'">'+esc(r.decision)+'</span></td><td>'+(+r.confidence).toFixed(1)+'%</td><td>'+esc(r.mode)+'</td><td>'+doc+'</td><td style="color:#64748B">'+esc(r.created)+'</td><td'+w+'>'+(+r.loops_run)+(r.loops_run>=3?' ⚠':'')+'</td></tr>';}).join('');}catch(e){}}
 async function clearHist(){if(!confirm('Clear all history?'))return;await fetch('/clear',{method:'POST'});refreshHist();}
 function exportJSON(){if(!CR)return;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(CR,null,2)],{type:'application/json'}));a.download='afde_'+(CR.ticker||'result')+'_'+Date.now()+'.json';a.click();}
 function copyRes(){if(!CR)return;navigator.clipboard.writeText(JSON.stringify(CR,null,2));}
@@ -763,7 +780,7 @@ async function testBrief(){
   try{
     const r=await fetch('/test_brief',{method:'POST'});
     const d=await r.json();
-    btn.textContent=d.emails_sent>0?'✓ Sent!':'Sent (check SMTP config)';
+    btn.textContent=d.error?('⚠ '+d.error):(d.emails_sent>0?'✓ Sent!':'Sent (check SMTP config)');
   }catch(e){btn.textContent='Failed';}
   finally{setTimeout(()=>{btn.textContent='Test morning brief now';btn.disabled=false;},2500);}
 }

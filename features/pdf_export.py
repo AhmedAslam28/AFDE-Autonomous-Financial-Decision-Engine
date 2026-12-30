@@ -9,6 +9,14 @@ from __future__ import annotations
 from datetime import datetime
 import io
 
+from xml.sax.saxutils import escape as _xml_escape
+
+
+def _esc(text) -> str:
+    """Escape LLM/news text before it goes into a reportlab Paragraph (which parses markup)."""
+    return _xml_escape(str(text or ""), {'"': "&quot;"})
+
+
 # ── Colour palette (RGB 0-1) ──────────────────────────────────────
 def _hex(h: str):
     """Convert hex colour to reportlab RGB tuple (0-1 range)."""
@@ -156,7 +164,7 @@ def generate_pdf(result: dict) -> bytes:
 
     # Title
     story.append(para(f'{ticker} — {decision}', s_h1))
-    story.append(para(f'{goal}', s_body))
+    story.append(para(_esc(goal), s_body))
     story.append(para(f'Generated: {ts}  ·  Mode: {mode}', s_small))
     story.append(sp(2))
 
@@ -205,16 +213,9 @@ def generate_pdf(result: dict) -> bytes:
             au     = audit_ag.get(agent_name, {})
             src    = au.get('source_label', 'live')
             weight = WEIGHTS.get(agent_name, '1×')
-            # Infer score from summary text
-            sl = summary.lower()
-            if agent_name == 'insider':
-                score_val = '80+' if 'cluster' in sl else '25' if 'sell' in sl else '50'
-            elif any(w in sl for w in ['strong','bullish','robust','excellent']):
-                score_val = '75+'
-            elif any(w in sl for w in ['weak','bearish','concern','negative']):
-                score_val = '35'
-            else:
-                score_val = '55'
+            # Computed factor score from the deterministic scoring layer
+            fs = au.get('factor_score')
+            score_val = f'{fs:.0f}' if isinstance(fs, (int, float)) else 'n/a'
 
             agent_col = rgb(*AGENT_COLORS.get(agent_name, C['blue']))
             s_name = sty(f'AgName_{agent_name}', fontSize=8,
@@ -226,7 +227,7 @@ def generate_pdf(result: dict) -> bytes:
                 Paragraph(weight,    s_agent_sum),
                 Paragraph(score_val, s_agent_sum),
                 Paragraph('doc' if 'document' in src else 'live', s_agent_sum),
-                Paragraph(summary,   s_agent_sum),   # no truncation — Paragraph wraps
+                Paragraph(_esc(summary), s_agent_sum),   # no truncation — Paragraph wraps
             ])
 
         agent_styles = [
@@ -259,9 +260,12 @@ def generate_pdf(result: dict) -> bytes:
                             spaceAfter=0, leading=9)
             dp_rows = []
             for dp in dps[:5]:
-                raw_text = dp.get('text', '')[:80]
-                dp_src   = dp.get('source', '')
-                dp_url   = dp.get('url', '')
+                raw_text = _esc(dp.get('text', '')[:80])
+                dp_src   = _esc(dp.get('source', ''))
+                dp_url   = dp.get('url', '') or ''
+                if not dp_url.startswith(('http://', 'https://')):
+                    dp_url = ''
+                dp_url   = _esc(dp_url)
                 # Build source cell: clickable link text, clean display
                 if dp_url:
                     src_cell = Paragraph(
@@ -288,9 +292,9 @@ def generate_pdf(result: dict) -> bytes:
         story.append(sp(3))
 
     # Debate section
-    bull = result.get('bull_case', '')
-    bear = result.get('bear_case', '')
-    judge= result.get('judge_reasoning', '')
+    bull = _esc(result.get('bull_case', ''))
+    bear = _esc(result.get('bear_case', ''))
+    judge= _esc(result.get('judge_reasoning', ''))
     bs   = result.get('debate', {}).get('bull_score', 50)
     bs2  = result.get('debate', {}).get('bear_score', 50)
 

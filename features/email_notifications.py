@@ -4,22 +4,29 @@ features/email_notifications.py
 All email notification logic for AFDE:
 
 1. send_verdict_email()     — fired after every analysis if user has email + opted in
-2. send_morning_brief()     — 7am APScheduler job, watchlist signal checks + price movement
+2. send_morning_brief()     — worker job (BRIEF_TIME in BRIEF_TIMEZONE, default 07:00
+                              Asia/Kolkata), watchlist price moves + signal reversals
 3. send_signout_summary()   — fired on logout, digest of the session's analyses
-4. check_signal_reversals() — extended APScheduler job, detects score reversals from memory
+4. detect_signal_reversal() — compares the latest two analyses of a ticker by
+                              analysis id; each reversal is notified only once
 
 Email approach: direct smtplib — no third-party service, no MCP needed.
 Gmail setup: Settings → Security → App Passwords → generate one for "AFDE"
 .env keys: SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, BRIEF_FROM
 """
 from __future__ import annotations
-import os, sqlite3, smtplib, asyncio, json
+import os, sys, smtplib, asyncio, json, logging
+from html import escape as _esc
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from datetime import datetime, timedelta
 
-_APP_DIR  = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DB_PATH = os.getenv("AFDE_DB", "/tmp/history.db")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from db import connect
+
+logger = logging.getLogger(__name__)
+
+APP_URL   = os.getenv("APP_URL", "http://localhost:5000").rstrip("/")
 SMTP_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com")
 SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
 SMTP_USER = os.getenv("SMTP_USER", "")
@@ -45,7 +52,7 @@ def send_email(to_email: str, subject: str, html: str) -> bool:
             s.sendmail(SMTP_USER, to_email, msg.as_string())
         return True
     except Exception as e:
-        print(f"[AFDE email] Failed to send to {to_email}: {e}")
+        logger.warning("Email send to %s failed: %s", to_email, e)
         return False
 
 
@@ -53,7 +60,7 @@ def send_email(to_email: str, subject: str, html: str) -> bool:
 
 def get_email_prefs(user_id: int) -> dict:
     """Return email notification preferences for a user."""
-    conn = sqlite3.connect(DB_PATH)
+    conn = connect()
     try:
         row = conn.execute(
             "SELECT email_verdict, email_morning, email_signout, email_alerts "
@@ -63,7 +70,7 @@ def get_email_prefs(user_id: int) -> dict:
             return {"verdict": bool(row[0]), "morning": bool(row[1]),
                     "signout": bool(row[2]),  "alerts":  bool(row[3])}
     except Exception:
-        pass
+        logger.exception("Could not read email prefs for user %s", user_id)
     finally:
         conn.close()
     # Default: all on
@@ -72,7 +79,7 @@ def get_email_prefs(user_id: int) -> dict:
 
 def save_email_prefs(user_id: int, verdict: bool, morning: bool,
                      signout: bool, alerts: bool) -> None:
-    conn = sqlite3.connect(DB_PATH)
+    conn = connect()
     conn.execute(
         """INSERT INTO email_prefs VALUES(?,?,?,?,?)
            ON CONFLICT(user_id) DO UPDATE SET
@@ -88,7 +95,7 @@ def save_email_prefs(user_id: int, verdict: bool, morning: bool,
 
 
 def _get_user_email(user_id: int) -> str | None:
-    conn = sqlite3.connect(DB_PATH)
+    conn = connect()
     try:
         row = conn.execute("SELECT email FROM users WHERE id=?", (user_id,)).fetchone()
         return row[0] if row else None
@@ -134,7 +141,7 @@ def _html_wrap(title: str, body_html: str) -> str:
           Not financial advice. Always consult a licensed financial advisor
           before making investment decisions.
           <br><br>
-          <a href="http://localhost:5000/settings" style="color:#3B82F6">
+          <a href="{APP_URL}/" style="color:#3B82F6">
             Manage email preferences
           </a>
         </td></tr>
@@ -197,7 +204,7 @@ async def send_verdict_email(result: dict, user_id: int) -> bool:
                      color:{col};font-weight:700;font-size:11px;white-space:nowrap;
                      vertical-align:top;width:110px">{agent.upper()}</td>
           <td style="padding:8px 12px;border-bottom:1px solid #1E293B;
-                     color:#4B5563;font-size:11px;line-height:1.5">{summary[:200]}</td>
+                     color:#4B5563;font-size:11px;line-height:1.5">{_esc(str(summary)[:200])}</td>
         </tr>"""
 
     price_line = (f'<div style="color:#374151;font-size:11px;margin-top:6px">'
@@ -246,7 +253,7 @@ async def send_verdict_email(result: dict, user_id: int) -> bool:
           <div style="color:#4ADE80;font-size:10px;font-weight:700;margin-bottom:6px">
             BULL CASE
           </div>
-          <div style="color:#4B5563;font-size:11px;line-height:1.6">{bull[:250]}</div>
+          <div style="color:#4B5563;font-size:11px;line-height:1.6">{_esc(bull[:250])}</div>
         </td>
         <td width="2%"></td>
         <td width="49%" style="background:#1A0808;border:1px solid #991B1B;
@@ -254,13 +261,13 @@ async def send_verdict_email(result: dict, user_id: int) -> bool:
           <div style="color:#F87171;font-size:10px;font-weight:700;margin-bottom:6px">
             BEAR CASE
           </div>
-          <div style="color:#4B5563;font-size:11px;line-height:1.6">{bear[:250]}</div>
+          <div style="color:#4B5563;font-size:11px;line-height:1.6">{_esc(bear[:250])}</div>
         </td>
       </tr>
     </table>
 
     <div style="text-align:center;margin-top:20px">
-      <a href="http://localhost:5000"
+      <a href="{APP_URL}"
          style="background:#2563EB;color:#fff;padding:10px 24px;border-radius:6px;
                 text-decoration:none;font-size:12px;font-weight:600">
         Open AFDE →
@@ -282,57 +289,81 @@ def _decision_badge_text(decision: str) -> str:
 
 # ── 2. MORNING BRIEF — 7am APScheduler, extended with signal reversals ────────
 
-async def _check_signal_reversal(ticker: str, user_id: int) -> dict | None:
-    """
-    Compare latest stored agent_memory scores against the prior analysis.
-    Returns a dict if a meaningful reversal is detected, None otherwise.
-    """
-    conn = sqlite3.connect(DB_PATH)
+REVERSAL_DELTA = 20   # factor-score change (points) that counts as a reversal
+
+
+def _factor_scores(result_json: str | None) -> dict[str, float]:
     try:
-        # Get last TWO analyses for this ticker
+        factors = (json.loads(result_json or "{}").get("scorecard") or {}).get("factors") or {}
+    except (ValueError, TypeError, AttributeError):
+        return {}
+    return {n: f["score"] for n, f in factors.items()
+            if isinstance(f, dict) and isinstance(f.get("score"), (int, float))}
+
+
+def detect_signal_reversal(ticker: str, user_id: int) -> dict | None:
+    """
+    Compare the latest two single-stock analyses of a ticker (by analysis id).
+    Returns a dict if the verdict changed or a factor moved by REVERSAL_DELTA+,
+    unless that latest analysis was already notified.
+    Works for any number of agents (factors are matched by name).
+    """
+    conn = connect()
+    try:
         rows = conn.execute(
-            """SELECT agent, score, decision, created
-               FROM agent_memory WHERE ticker=? AND user_id=?
-               ORDER BY id DESC LIMIT 8""",
+            """SELECT id, decision, result_json FROM analyses
+               WHERE ticker=? AND user_id=? AND mode='single'
+               ORDER BY id DESC LIMIT 2""",
             (ticker.upper(), user_id)
         ).fetchall()
-    except Exception:
-        return None
+        if len(rows) < 2:
+            return None
+        (latest_id, latest_dec, latest_json), (prev_id, prev_dec, prev_json) = rows
+        already = conn.execute(
+            "SELECT 1 FROM reversal_notifications WHERE user_id=? AND ticker=? AND analysis_id=?",
+            (user_id, ticker.upper(), latest_id)).fetchone()
     finally:
         conn.close()
-
-    if len(rows) < 2:
+    if already:
         return None
 
-    # Group by date (first 4 = latest, next 4 = previous)
-    latest   = {r[0]: r[1] for r in rows[:4]}
-    previous = {r[0]: r[1] for r in rows[4:8]}
-    decision = rows[0][2] if rows else "?"
-
+    latest, previous = _factor_scores(latest_json), _factor_scores(prev_json)
     reversals = []
     for agent, latest_score in latest.items():
         prior_score = previous.get(agent)
         if prior_score is None:
             continue
         delta = latest_score - prior_score
-        if abs(delta) >= 20:   # significant shift threshold
-            direction = "improved ↑" if delta > 0 else "weakened ↓"
+        if abs(delta) >= REVERSAL_DELTA:
             reversals.append({
                 "agent":     agent,
                 "before":    round(prior_score, 0),
                 "after":     round(latest_score, 0),
                 "delta":     round(delta, 0),
-                "direction": direction,
+                "direction": "improved ↑" if delta > 0 else "weakened ↓",
             })
-
-    if not reversals:
+    decision_change = (prev_dec, latest_dec) if prev_dec != latest_dec else None
+    if not reversals and not decision_change:
         return None
-
     return {
-        "ticker":    ticker,
-        "decision":  decision,
-        "reversals": reversals,
+        "ticker":          ticker.upper(),
+        "decision":        latest_dec,
+        "analysis_id":     latest_id,
+        "previous_id":     prev_id,
+        "decision_change": decision_change,
+        "reversals":       reversals,
     }
+
+
+def mark_reversal_notified(user_id: int, ticker: str, analysis_id: int) -> None:
+    conn = connect()
+    try:
+        conn.execute(
+            "INSERT OR IGNORE INTO reversal_notifications(user_id,ticker,analysis_id,created) "
+            "VALUES (?,?,?,?)", (user_id, ticker.upper(), analysis_id, datetime.now().isoformat()))
+        conn.commit()
+    finally:
+        conn.close()
 
 
 async def send_morning_brief() -> dict:
@@ -342,7 +373,7 @@ async def send_morning_brief() -> dict:
     """
     import yfinance as yf
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = connect()
     try:
         users = conn.execute(
             """SELECT u.id, u.username, u.email,
@@ -352,6 +383,7 @@ async def send_morning_brief() -> dict:
                GROUP BY u.id"""
         ).fetchall()
     except Exception:
+        logger.exception("Morning brief: could not load users")
         users = []
     finally:
         conn.close()
@@ -383,8 +415,10 @@ async def send_morning_brief() -> dict:
                     "price":   i.get("currentPrice") or i.get("regularMarketPrice"),
                     "chg_pct": round(chg * 100, 2) if abs(chg) < 1 else round(chg, 2),
                 }
-            try: return await asyncio.get_event_loop().run_in_executor(None, _f)
-            except Exception: return None
+            try: return await asyncio.get_running_loop().run_in_executor(None, _f)
+            except Exception as e:
+                logger.warning("Morning brief price fetch failed for %s: %s", t, e)
+                return None
 
         price_results = await asyncio.gather(*[_fetch(t) for t in tickers[:8]],
                                              return_exceptions=True)
@@ -395,12 +429,13 @@ async def send_morning_brief() -> dict:
                 price_changes.append(pr)
 
         # ── Signal reversal checks ────────────────────────────────
-        reversal_results = await asyncio.gather(
-            *[_check_signal_reversal(t, uid) for t in tickers[:8]],
-            return_exceptions=True
-        )
-        for rv in reversal_results:
-            if rv and not isinstance(rv, Exception):
+        for t in tickers[:8]:
+            try:
+                rv = detect_signal_reversal(t, uid)
+            except Exception:
+                logger.exception("Reversal check failed for %s", t)
+                rv = None
+            if rv:
                 reversals.append(rv)
 
         # ── Store in-app notification ─────────────────────────────
@@ -409,10 +444,12 @@ async def send_morning_brief() -> dict:
             for pc in price_changes:
                 msgs.append(f"{pc['ticker']} moved {pc['chg_pct']:+.1f}%")
             for rv in reversals:
-                agents_str = ", ".join(f"{r['agent']} {r['direction']}" for r in rv["reversals"])
-                msgs.append(f"{rv['ticker']} signal changed: {agents_str}")
+                parts = [f"{r['agent']} {r['direction']}" for r in rv["reversals"]]
+                if rv["decision_change"]:
+                    parts.insert(0, "verdict {} → {}".format(*rv["decision_change"]))
+                msgs.append(f"{rv['ticker']} signal changed: {', '.join(parts)}")
 
-            conn2 = sqlite3.connect(DB_PATH)
+            conn2 = connect()
             try:
                 conn2.execute(
                     "INSERT INTO alert_notifications VALUES (NULL,?,?,?,0,?)",
@@ -423,9 +460,12 @@ async def send_morning_brief() -> dict:
                 )
                 conn2.commit()
             except Exception:
-                pass
+                logger.exception("Could not store morning brief notification for user %s", uid)
             finally:
                 conn2.close()
+            # In-app notification stored → never notify these reversals again
+            for rv in reversals:
+                mark_reversal_notified(uid, rv["ticker"], rv["analysis_id"])
 
         # ── Build and send email ──────────────────────────────────
         if not email or (not price_changes and not reversals):
@@ -436,7 +476,7 @@ async def send_morning_brief() -> dict:
             rows_html = "".join(
                 f"""<tr>
                   <td style="padding:8px 12px;color:#E2E8F0;font-weight:700">{pc['ticker']}</td>
-                  <td style="padding:8px 12px;color:#4B5563">{pc['company'][:30]}</td>
+                  <td style="padding:8px 12px;color:#4B5563">{_esc(str(pc['company'])[:30])}</td>
                   <td style="padding:8px 12px;color:{'#4ADE80' if pc['chg_pct']>0 else '#F87171'};
                              font-weight:700">{pc['chg_pct']:+.1f}%</td>
                   <td style="padding:8px 12px;color:#F59E0B;font-size:11px">
@@ -467,6 +507,16 @@ async def send_morning_brief() -> dict:
         if reversals:
             rv_items = ""
             for rv in reversals:
+                if rv["decision_change"]:
+                    rv_items += f"""
+                    <div style="padding:8px 12px;border-bottom:1px solid #1E293B">
+                      <span style="color:#E2E8F0;font-weight:700">{rv['ticker']}</span>
+                      <span style="color:#374151;font-size:11px;margin:0 8px">—</span>
+                      <span style="color:#94A3B8;font-size:11px">VERDICT</span>
+                      <span style="color:#F59E0B;font-weight:700;margin-left:6px">
+                        {rv['decision_change'][0]} → {rv['decision_change'][1]}
+                      </span>
+                    </div>"""
                 for r in rv["reversals"]:
                     col = "#4ADE80" if r["delta"] > 0 else "#F87171"
                     rv_items += f"""
@@ -503,7 +553,7 @@ async def send_morning_brief() -> dict:
         {price_html}
         {reversal_html}
         <div style="text-align:center;margin-top:20px">
-          <a href="http://localhost:5000"
+          <a href="{APP_URL}"
              style="background:#2563EB;color:#fff;padding:10px 24px;border-radius:6px;
                     text-decoration:none;font-size:12px;font-weight:600">
             Open AFDE to re-analyse →
@@ -532,7 +582,7 @@ def send_signout_summary(user_id: int, username: str, email: str) -> bool:
     if not prefs["signout"] or not email:
         return False
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = connect()
     try:
         # Analyses from the last 24 hours
         cutoff = (datetime.now() - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M")
@@ -623,7 +673,7 @@ def send_signout_summary(user_id: int, username: str, email: str) -> bool:
     </table>
 
     <div style="text-align:center">
-      <a href="http://localhost:5000"
+      <a href="{APP_URL}"
          style="background:#2563EB;color:#fff;padding:10px 24px;border-radius:6px;
                 text-decoration:none;font-size:12px;font-weight:600">
         Return to AFDE →

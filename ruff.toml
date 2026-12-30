@@ -1,0 +1,8 @@
+# Lenient on purpose: catch real bugs (syntax errors, undefined names),
+# not style. Tighten gradually.
+target-version = "py311"
+line-length = 120
+extend-exclude = ["data", "uploads"]
+
+[lint]
+select = ["E9", "F63", "F7", "F82"]

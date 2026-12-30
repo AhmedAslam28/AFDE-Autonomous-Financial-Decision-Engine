@@ -19,7 +19,7 @@ RULES:
 - Use analogies and real-world comparisons
 - Short sentences — maximum 2 per idea
 - Warm, friendly tone like explaining to a smart friend who doesn't know finance
-- Keep the same BUY/HOLD/SELL conclusion — just explain WHY in plain terms
+- Keep the same BUY/HOLD/SELL conclusion (it was computed by the scoring model) — just explain WHY in plain terms
 
 Return JSON:
 {
@@ -31,9 +31,10 @@ Return JSON:
 }"""
 
 async def simplify_analysis(result: dict) -> dict:
-    from openai import AsyncOpenAI
-    from config import OPENAI_API_KEY, OPENAI_MODEL
-    client = AsyncOpenAI(api_key=OPENAI_API_KEY)
+    from config import OPENAI_MODEL
+    from llm import get_async_client, sampling_kwargs
+    from afde_agents.utils import parse_json_output
+    client = get_async_client()
     context = f"""Ticker: {result.get('ticker','?')}
 Decision: {result.get('decision','?')} ({result.get('confidence',0)}% confidence)
 Goal: {result.get('goal','')}
@@ -45,8 +46,8 @@ Rewrite all of this in plain English for a beginner. Return JSON."""
     resp = await client.chat.completions.create(
         model=OPENAI_MODEL,
         messages=[{"role":"system","content":PLAIN_ENGLISH_PROMPT},{"role":"user","content":context}],
-        response_format={"type":"json_object"}, temperature=0.3)
-    out = json.loads(resp.choices[0].message.content)
+        response_format={"type":"json_object"}, **sampling_kwargs(0.3))
+    out = parse_json_output(resp.choices[0].message.content)
     return {"verdict_plain":out.get("verdict_plain",""),"reasoning_plain":out.get("reasoning_plain",{}),
             "bull_case_plain":out.get("bull_case_plain",""),"bear_case_plain":out.get("bear_case_plain",""),
             "bottom_line":out.get("bottom_line","")}

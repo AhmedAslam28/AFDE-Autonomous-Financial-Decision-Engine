@@ -37,12 +37,13 @@ button:hover { background: #6D28D9; }
     {% if messages %}<div class="flash">{{ messages[0] }}</div>{% endif %}
   {% endwith %}
   <form method="POST">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>Username</label>
     <input type="text" name="username" required>
     <label>Email</label>
     <input type="email" name="email" required>
     <label>Password</label>
-    <input type="password" name="password" required>
+    <input type="password" name="password" minlength="8" autocomplete="new-password" required>
     <button type="submit">Create account</button>
   </form>
   <div class="link">Already have an account? <a href="/login">Sign in</a></div>

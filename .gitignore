@@ -1,1 +1,39 @@
+# Secrets
 .env
+.env.*
+!.env.example
+
+# Runtime data (SQLite DB, caches, uploads) — never commit
+data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite3
+uploads/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+venv-*/
+
+# Generated reports
+*.pdf
+!docs/**/*.pdf
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
